@@ -1,0 +1,872 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>実測アプリ2</title>
+<!--
+  実測アプリ2（手入力から作る実測アプリ。iPad のブラウザ用）。2026-12-02 作成。
+  1段目：現場を作る（壁厚・目盛り）→ 階・部屋名 → 四角の X・Y → 扉・窓・開口 → 天井高 → 平面図 → 保存。
+  データは「現場データ」1つ（部屋を全部入れる）。iPad の中に自動で残し、「保存」で Google ドライブの
+  マイドライブ\実測\<現場名>\YYMMDD_現場名_実測.json に入れる。
+  決まりの本体：第二の脳ノート 04_仕事メモ\261202_実測アプリ_手入力と写真入力の決定事項.md
+  このファイルは公開の置き場に出すので、人の名前・社名・現場のデータは書かない。
+-->
+<style>
+:root{--sel:#ef6c00;--miss:#d32f2f;--bg:#eceff1;--sub:#78909c}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:#222;
+  font-family:-apple-system,"Hiragino Sans","Hiragino Kaku Gothic ProN","Meiryo",sans-serif;
+  -webkit-user-select:none;user-select:none;overscroll-behavior:none;-webkit-text-size-adjust:100%}
+#top{display:flex;gap:8px;align-items:center;padding:8px 12px;background:#37474f;color:#fff;height:64px}
+#top .ttl{font-size:18px;font-weight:bold;margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#top .st{font-size:13px;opacity:.85;margin-right:6px;white-space:nowrap}
+button{font:inherit;font-size:17px;padding:8px 14px;border-radius:10px;border:1px solid #90a4ae;background:#fff;color:#222;min-height:48px;cursor:pointer}
+button.pri{background:#1565c0;color:#fff;border-color:#1565c0;font-weight:bold}
+button.dan{color:#c62828;border-color:#e57373}
+button:disabled{opacity:.35}
+#main{display:flex;height:calc(100% - 64px)}
+#plan{flex:1;position:relative;touch-action:none;background:#fff;min-width:0}
+#svg{width:100%;height:100%;display:block;touch-action:none}
+#floors{position:absolute;left:10px;top:10px;display:flex;gap:6px;z-index:2}
+#floors button{min-height:44px;font-size:16px;padding:6px 14px;background:#f5f5f5}
+#floors button.on{background:#fff3e0;border:2px solid var(--sel);font-weight:bold}
+#side{width:400px;background:#fff;border-left:1px solid #b0bec5;overflow-y:auto;padding:12px 16px 60px}
+#side h2{font-size:20px;margin:4px 0 10px}
+#side h3{font-size:16px;margin:20px 0 6px;color:#455a64;border-top:1px solid #eceff1;padding-top:12px}
+.hint{font-size:14px;line-height:1.6;color:#546e7a;margin:4px 0 8px}
+.fld{margin:12px 0}
+.fld label{display:block;font-size:15px;color:#37474f;margin-bottom:4px}
+.fld .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.fld input{font:inherit;font-size:22px;padding:8px 10px;width:150px;border:2px solid #90a4ae;border-radius:8px;-webkit-user-select:text;user-select:text}
+.fld input.txt{width:100%}
+.fld input.miss{border-color:var(--miss)}
+.fld .unit{font-size:16px;color:#607d8b}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{flex:1 1 auto;font-size:16px;padding:6px 10px;min-height:46px}
+.seg button.on{background:#fff3e0;border:2px solid var(--sel);font-weight:bold}
+.seg.miss button{border-color:var(--miss)}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.warn{color:var(--miss);font-size:15px;line-height:1.5;min-height:1em;margin:8px 0 0}
+.list button{display:block;width:100%;text-align:left;margin:5px 0;font-size:16px;line-height:1.4}
+.list .w{font-size:14px;color:#455a64;margin:10px 0 2px}
+.chk{list-style:none;padding:0;margin:0}
+.chk li{padding:9px 6px;border-bottom:1px solid #eceff1;font-size:15px;line-height:1.5;color:var(--miss);cursor:pointer}
+.chk li.g{color:#2e7d32;cursor:default}
+.big{font-size:22px;font-weight:bold}
+.tot{font-size:16px;line-height:1.8}
+#start{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;gap:12px;padding:30px 20px;text-align:center;background:#fff;overflow-y:auto;z-index:3}
+#start h1{font-size:26px;margin:6px 0 0}
+#start p{font-size:15px;color:#455a64;line-height:1.7;margin:0}
+#start .box{width:min(560px,100%);text-align:left}
+#start .box button{display:block;width:100%;text-align:left;margin:6px 0}
+#start .box .fld input.txt{width:100%}
+.dl .path{font-size:15px;color:#455a64;margin:6px 0}
+.dl button.f::before{content:"📁 "} .dl button.j::before{content:"📄 "}
+#toast{z-index:20;position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#263238;color:#fff;padding:10px 18px;border-radius:10px;font-size:15px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%;text-align:center}
+@media (max-width:820px){#main{flex-direction:column}#side{width:100%;height:48%;border-left:0;border-top:1px solid #b0bec5}#top .st.hide{display:none}}
+</style>
+</head>
+<body>
+<div id="top">
+  <div class="ttl" id="ttl">実測アプリ2</div>
+  <div class="st" id="ver" style="opacity:.6"></div>
+  <div class="st hide" id="st"></div>
+  <button id="b_home">現場</button>
+  <button id="b_undo" disabled>元に戻す</button>
+  <button id="b_fit">全体</button>
+  <button id="b_save" class="pri" disabled>保存</button>
+</div>
+<div id="main">
+  <div id="plan">
+    <div id="floors"></div>
+    <svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div id="start"></div>
+  </div>
+  <div id="side"></div>
+</div>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<div id="toast"></div>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script>
+'use strict';
+const VER = '12/02-1';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const $ = s => document.querySelector(s);
+const svg = $('#svg');
+$('#ver').textContent = '版 ' + VER;
+
+// ---------- 道具 ----------
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const fmt = v => v == null ? '' : Math.round(v).toLocaleString('en-US');
+function num(s) {                       // 「2,820」「２８２０」「2820mm」も読む。空・読めないのは null
+  if (s == null) return null;
+  s = String(s).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[,，\s]|mm|ｍｍ/gi, '').replace(/．/g, '.');
+  if (s === '') return null;
+  const v = Math.round(Number(s));
+  return isFinite(v) && v > 0 ? v : null;
+}
+const ymd = () => { const d = new Date(); return String(d.getFullYear()).slice(2) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0'); };
+const tstr = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
+const clone = o => JSON.parse(JSON.stringify(o));
+function toast(t) { const el = $('#toast'); el.textContent = t; el.style.opacity = 1; clearTimeout(toast.h); toast.h = setTimeout(() => el.style.opacity = 0, 2800); }
+
+// ---------- 選択肢（あとで足せるように、ここに並べておく） ----------
+const ROOM_NAMES = ['LDK', '洋室', '和室', 'トイレ', '洗面所', '浴室', '事務所', '店舗'];
+const DOORS = ['片開きドア', '片引き戸', '引き違い戸', '両開きドア', '折れ戸', '引込み戸'];
+const WINDOWS = ['引き違い', '横すべり出し', '縦すべり出し', 'FIX', '上げ下げ', '内倒し'];
+const SHORT = {'片開きドア': '片開き', '片引き戸': '片引き', '引き違い戸': '引違戸', '両開きドア': '両開き', '折れ戸': '折れ戸', '引込み戸': '引込み',
+  '引き違い': '引違', '横すべり出し': '横すべり', '縦すべり出し': '縦すべり', 'FIX': 'FIX', '上げ下げ': '上げ下げ', '内倒し': '内倒し', '開口': '開口'};
+const CAT = {door: '扉', window: '窓', open: '開口'};
+const DIRS = ['北', '東', '南', '西'];
+const SIDES = ['t', 'r', 'b', 'l'];          // 図の 上・右・下・左 の壁
+const PILLAR = {'105': ['柱105角', 130], '120': ['柱120角', 145]};
+const needHinge = o => o.cat === 'door' && o.type === '片開きドア';
+const needSwing = o => o.cat === 'door' && (o.type === '片開きドア' || o.type === '両開きドア');
+const needPull = o => o.cat === 'door' && (o.type === '片引き戸' || o.type === '引込み戸');
+
+// ---------- データ ----------
+// D = {kind:'実測_現場', ver:1, id, site, created, updated, app, file, settings:{pillar, wall_t, module}, rooms:[部屋]}
+// 部屋 = {id, floor:1〜3, name, top:'北'（図の上の向き）, x, y（内のり mm）, ceiling, openings:[扉・窓・開口]}
+// 扉・窓・開口 = {id, cat:'door'|'window'|'open', type, side:'t'|'r'|'b'|'l', from:'left'|'right', dist（角から近い端まで）,
+//   approx（触った所のだいたいの数字のまま）, w, h, sill（床から下端まで）, hinge, swing:'in'|'out', pull, frame:true|false}
+// 寄り寸法の左右は「部屋の中に立って、その壁を見たとき」。
+let D = null, floor = 1, sel = null, hist = [], dirty = false, drv = null, V = {x: 0, y: 0, s: 0.1}, PL = [];
+const room = id => D.rooms.find(r => r.id === id);
+const T = () => D.settings.wall_t;
+const wname = (r, side) => DIRS[(DIRS.indexOf(r.top) + SIDES.indexOf(side)) % 4];
+const wlen = (r, side) => (side === 't' || side === 'b') ? r.x : r.y;
+function span(r, o) {                    // 壁の「左の角」から測った、開口の始まり s0 と終わり s1
+  const L = wlen(r, o.side);
+  if (!o.side || !o.w || !o.dist) return null;
+  if (o.from === 'right') { if (!L) return null; const s1 = L - o.dist; return {s0: s1 - o.w, s1, L}; }
+  return {s0: o.dist, s1: o.dist + o.w, L};
+}
+const areaT = r => (r.x && r.y) ? Math.ceil(r.x * r.y / 100000) : null;   // 0.1㎡ の単位。小数第2位は切り上げ（決定事項 7-2）
+const areaS = t => t == null ? '' : (t / 10).toFixed(1) + '㎡';
+
+function opText(o) {
+  let s = SHORT[o.type] || o.type || CAT[o.cat];
+  s += ` ${o.w ? fmt(o.w) : 'W?'}×${o.h ? fmt(o.h) : 'H?'}`;
+  if (o.cat === 'window') s += ` 床から${o.sill ? fmt(o.sill) : '?'}`;
+  if (o.cat === 'open' && o.sill) s += ` 床から${fmt(o.sill)}`;
+  return s;
+}
+
+// ---------- iPad の中に残す ----------
+const LKEY = id => 'jissoku2:site:' + id;
+function save() {
+  if (!D) return;
+  try { localStorage.setItem(LKEY(D.id), JSON.stringify({D, dirty, drv, ts: Date.now()})); }
+  catch (e) { toast('iPad の中に残せませんでした（入れ物がいっぱい）。早めに「保存」してください'); }
+  $('#st').textContent = dirty ? 'ドライブにまだ保存していません' : (drv && drv.fid ? 'ドライブに保存済み' : '');
+  $('#b_save').disabled = false;
+  $('#b_undo').disabled = !hist.length;
+  $('#ttl').textContent = D.site;
+}
+function change(fn) {                    // 直す前の形を「元に戻す」用に取っておいてから直す
+  const before = JSON.stringify(D);
+  fn();
+  if (JSON.stringify(D) === before) return;
+  hist.push(before); if (hist.length > 100) hist.shift();
+  dirty = true; save();
+}
+function localSites() {
+  const out = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (!k.startsWith('jissoku2:site:')) continue;
+    try { const v = JSON.parse(localStorage.getItem(k)); out.push({k, v}); } catch (e) {}
+  }
+  return out.sort((a, b) => b.v.ts - a.v.ts);
+}
+function customNames() { try { return JSON.parse(localStorage.getItem('jissoku2:names') || '[]'); } catch (e) { return []; } }
+
+// ---------- はじめの画面 ----------
+let newSite = null, br = null;
+function showStart(mode) {
+  const el = $('#start'); el.style.display = 'flex';
+  $('#floors').innerHTML = '';
+  if (mode === 'new') {
+    const n = newSite;
+    el.innerHTML = `<h1>新しい現場</h1><div class="box">
+      <div class="fld"><label>現場名</label><input class="txt" id="n_site" value="${esc(n.site)}" placeholder="例 〇〇邸"></div>
+      <div class="fld"><label>柱の太さ（壁の厚み）　その現場の壁は全部この厚みになります</label>
+        <div class="seg">${['105', '120', 'other'].map(k => `<button data-n="pillar" data-v="${k}" class="${n.pillar === k ? 'on' : ''}">${k === 'other' ? 'その他（数字で入れる）' : `${PILLAR[k][0]} → 壁厚${PILLAR[k][1]}`}</button>`).join('')}</div>
+        ${n.pillar === 'other' ? `<div class="row" style="margin-top:8px"><input id="n_wall" inputmode="numeric" value="${n.wall_t || ''}" placeholder="壁厚"><span class="unit">mm（鉄骨・コンクリートの建物など）</span></div>` : ''}</div>
+      <div class="fld"><label>目盛り（モジュール）</label>
+        <div class="seg">${[[910, '910（尺モジュール）'], [1000, '1,000（メーターモジュール）']].map(([v, l]) => `<button data-n="module" data-v="${v}" class="${n.module === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      <p class="warn" id="n_warn"></p>
+      <div class="btns"><button class="pri" data-n="make">この現場を作る</button><button data-n="back">やめる</button></div></div>`;
+    return;
+  }
+  const ls = localSites();
+  el.innerHTML = `<h1>実測アプリ2</h1><p>版 ${VER}　手入力で部屋を測って、平面図にします。</p>
+    <div class="box"><button class="pri" data-n="new">＋ 新しい現場を作る</button>
+    <button data-n="gopen">Google ドライブから開く</button><div id="drvlist" class="dl"></div></div>
+    ${ls.length ? `<div class="box"><p style="margin-top:14px"><b>この iPad に残っている現場</b></p>${ls.map(({k, v}) =>
+      `<button data-n="local" data-v="${esc(k)}">${esc(v.D.site)}　<small>${tstr(v.ts)}　部屋${v.D.rooms.length}つ${v.dirty ? '　<span style="color:#d32f2f">ドライブにまだ</span>' : ''}</small></button>`).join('')}</div>` : ''}
+    <div class="box"><p style="margin-top:14px;font-size:14px">ドライブが使えないとき：</p><button data-n="fopen" style="font-size:15px">iPad のファイルから開く</button></div>
+    ${D ? '<div class="box"><button data-n="close">やめて、開いている現場に戻る</button></div>' : ''}`;
+}
+function hideStart() { $('#start').style.display = 'none'; br = null; }
+$('#start').addEventListener('click', async e => {
+  const b = e.target.closest('[data-n]'); if (!b) return;
+  const k = b.dataset.n, v = b.dataset.v;
+  try {
+    if (k === 'new') { newSite = {site: '', pillar: '105', wall_t: 130, module: 910}; showStart('new'); }
+    else if (k === 'back') showStart();
+    else if (k === 'close') { hideStart(); refresh(); }
+    else if (k === 'pillar' || k === 'module') { readNew(); newSite[k] = k === 'module' ? +v : v; if (k === 'pillar' && v !== 'other') newSite.wall_t = PILLAR[v][1]; showStart('new'); }
+    else if (k === 'make') makeSite();
+    else if (k === 'local') { const r = JSON.parse(localStorage.getItem(v)); openData(r.D, r.drv || null, !!r.dirty); }
+    else if (k === 'fopen') $('#file').click();
+    else if (k === 'gopen') await browse();
+    else if (k === 'f') { const f = br.items.find(x => x.id === b.dataset.id); br.stack.push({id: f.id, name: f.name}); await brShow(); }
+    else if (k === 'up') { br.stack.pop(); await brShow(); }
+    else if (k === 'j') await openDrive(br.items.find(x => x.id === b.dataset.id));
+  } catch (e2) { toast(e2.message); }
+});
+function readNew() {
+  const s = $('#n_site'); if (s) newSite.site = s.value.trim();
+  const w = $('#n_wall'); if (w) newSite.wall_t = num(w.value);
+}
+function makeSite() {
+  readNew();
+  const n = newSite, warn = $('#n_warn');
+  if (!n.site) { warn.textContent = '現場名を入れてください'; return; }
+  if (/[\\/:*?"<>|]/.test(n.site)) { warn.textContent = '現場名に \\ / : * ? " < > | は使えません'; return; }
+  if (!n.wall_t) { warn.textContent = '壁厚を数字で入れてください'; return; }
+  const today = new Date(), iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  openData({kind: '実測_現場', ver: 1, id: uid(), site: n.site, created: iso, updated: null, app: '', file: null,
+    settings: {pillar: n.pillar, wall_t: n.wall_t, module: n.module}, rooms: []}, null, true);
+  toast('現場を作りました。右の「部屋を足す」から始めてください');
+}
+function openData(data, d, isDirty) {
+  if (!data || data.kind !== '実測_現場') { toast('このアプリの現場データではありません（今までの実測アプリのファイルは開けません）'); return; }
+  D = data; drv = d; dirty = isDirty; hist = []; sel = null;
+  floor = (D.rooms[0] && D.rooms[0].floor) || 1;
+  hideStart(); save(); fit(); refresh();
+}
+$('#file').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try { const data = JSON.parse(await f.text()); openData(data, null, true); toast('ファイルから開きました。「保存」でドライブに入れられます'); }
+  catch (e2) { toast('読めないファイルでした'); }
+};
+
+// ---------- 平面図の並べ方（1段目：くっつけずに、階ごとに横に並べる） ----------
+function placed(fl) {
+  const t = T(), out = []; let x = 0;
+  for (const r of D.rooms.filter(r => r.floor === fl)) {
+    const ph = !(r.x && r.y), X = r.x || 3000, Y = r.y || 3000;
+    out.push({r, ox: x, oy: 0, X, Y, ph});
+    x += X + 2 * t + 4000;            // 寸法が隣の部屋とぶつからないように、間を空ける
+  }
+  return out;
+}
+function geo(p, side) {                  // 壁の左の角 A、向き d（左→右）、部屋の内側への向き n、長さ L
+  const {ox, oy, X, Y} = p;
+  if (side === 't') return {A: [ox, oy], d: [1, 0], n: [0, 1], L: X};
+  if (side === 'r') return {A: [ox + X, oy], d: [0, 1], n: [-1, 0], L: Y};
+  if (side === 'b') return {A: [ox + X, oy + Y], d: [-1, 0], n: [0, -1], L: X};
+  return {A: [ox, oy + Y], d: [0, -1], n: [1, 0], L: Y};
+}
+const at = (g, s, n) => [g.A[0] + g.d[0] * s + g.n[0] * n, g.A[1] + g.d[1] * s + g.n[1] * n];
+function local(g, w) { const v = [w[0] - g.A[0], w[1] - g.A[1]]; return [v[0] * g.d[0] + v[1] * g.d[1], v[0] * g.n[0] + v[1] * g.n[1]]; }
+
+// ---------- 平面図を描く ----------
+let out = [];
+const P = p => [((p[0] - V.x) * V.s).toFixed(1), ((p[1] - V.y) * V.s).toFixed(1)];
+const fpx = (mm, mn, mx) => Math.max(mn, Math.min(mx, mm * V.s));
+function ln(a, b, c = '#111', w = 1, ex = '') { const [x1, y1] = P(a), [x2, y2] = P(b); out.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="${w}" stroke-linecap="round" ${ex}/>`); }
+function pl(pts, c = '#111', w = 1, ex = '') { out.push(`<polyline points="${pts.map(p => P(p).join(',')).join(' ')}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linejoin="round" ${ex}/>`); }
+function pg(pts, fill, ex = '') { out.push(`<polygon points="${pts.map(p => P(p).join(',')).join(' ')}" fill="${fill}" ${ex}/>`); }
+function tx(p, s, px, c = '#111', rot = 0, ex = '') {
+  const [x, y] = P(p);
+  out.push(`<text x="${x}" y="${y}" font-size="${px.toFixed(1)}" fill="${c}" text-anchor="middle" dominant-baseline="central" paint-order="stroke" stroke="#fff" stroke-width="4" stroke-linejoin="round" ${rot ? `transform="rotate(${rot} ${x} ${y})"` : ''} ${ex}>${esc(s)}</text>`);
+}
+function draw() {
+  const fl = $('#floors');
+  if (!D) { svg.innerHTML = ''; fl.innerHTML = ''; return; }
+  fl.innerHTML = [1, 2, 3].map(f => { const n = D.rooms.filter(r => r.floor === f).length; return `<button data-f="${f}" class="${f === floor ? 'on' : ''}">${f}階${n ? `（${n}）` : ''}</button>`; }).join('');
+  out = []; PL = placed(floor);
+  if (!PL.length) out.push(`<text x="50%" y="50%" text-anchor="middle" font-size="18" fill="#90a4ae">${floor}階には、まだ部屋がありません。右の「部屋を足す」から</text>`);
+  for (const p of PL) drawRoom(p);
+  svg.innerHTML = out.join('');
+}
+function drawRoom(p) {
+  const r = p.r, t = T(), ed = sel && sel.t === 'op' && sel.rid === r.id ? sel.draft : null;
+  const ops = r.openings.filter(o => !ed || o.id !== ed.id).map(o => ({o, ed: false}));
+  if (ed) ops.push({o: ed, ed: true});
+  const rr = {x: p.ph ? (r.x || null) : r.x, y: p.ph ? (r.y || null) : r.y, top: r.top};
+  const rsel = sel && sel.rid === r.id || sel && sel.t === 'room' && sel.id === r.id;
+  const wc = p.ph ? '#90a4ae' : '#111';
+  // 壁（内のりの外に壁厚）
+  const o0 = [p.ox - t, p.oy - t], o1 = [p.ox + p.X + t, p.oy + p.Y + t];
+  const ring = `M${P(o0)} L${P([o1[0], o0[1]])} L${P(o1)} L${P([o0[0], o1[1]])} Z M${P([p.ox, p.oy])} L${P([p.ox + p.X, p.oy])} L${P([p.ox + p.X, p.oy + p.Y])} L${P([p.ox, p.oy + p.Y])} Z`;
+  out.push(`<path d="${ring.replace(/,/g, ' ')}" fill="${p.ph ? '#eceff1' : '#cfd8dc'}" fill-rule="evenodd"/>`);
+  if (rsel) pg([[p.ox, p.oy], [p.ox + p.X, p.oy], [p.ox + p.X, p.oy + p.Y], [p.ox, p.oy + p.Y]], '#fff8e1');
+  const gapsBy = {};
+  for (const side of SIDES) {
+    const g = geo(p, side);
+    gapsBy[side] = ops.filter(x => x.o.side === side).map(x => ({x, sp: span({x: p.X, y: p.Y}, x.o)})).filter(z => z.sp)
+      .map(z => [Math.max(0, z.sp.s0), Math.min(g.L, z.sp.s1)]).filter(([a, b]) => b > a).sort((a, b) => a[0] - b[0]);
+    for (const [a, b] of gapsBy[side]) pg([at(g, a, 1), at(g, b, 1), at(g, b, -t - 1), at(g, a, -t - 1)], '#fff');
+  }
+  for (const side of SIDES) {
+    const g = geo(p, side), gaps = gapsBy[side];
+    const pieces = (a0, b0) => { const res = []; let c = a0; for (const [a, b] of gaps) { if (a > c) res.push([c, a]); c = Math.max(c, b); } if (b0 > c) res.push([c, b0]); return res; };
+    const dash = p.ph ? 'stroke-dasharray="6 4"' : '';
+    pieces(0, g.L).forEach(([a, b]) => ln(at(g, a, 0), at(g, b, 0), wc, 1.6, dash));
+    pieces(-t, g.L + t).forEach(([a, b]) => ln(at(g, a, -t), at(g, b, -t), wc, 1.6, dash));
+    gaps.forEach(([a, b]) => { ln(at(g, a, 0), at(g, a, -t), wc, 1.1); ln(at(g, b, 0), at(g, b, -t), wc, 1.1); });
+  }
+  // 扉・窓・開口の記号と名前
+  for (const {o, ed: isEd} of ops) {
+    const g = geo(p, o.side || 't'), sp = span({x: p.X, y: p.Y}, o);
+    const isSel = isEd || (sel && sel.t === 'op' && sel.rid === r.id && sel.draft && sel.draft.id === o.id);
+    const c = isSel ? '#ef6c00' : '#111';
+    if (!o.side) continue;
+    if (!sp) { tx(at(g, g.L / 2, 230), `${CAT[o.cat]}（${!o.w ? 'W' : '寄り寸法'}がまだ）`, fpx(110, 11, 15), '#d32f2f'); continue; }
+    sym(g, o, sp, c);
+    const rot = (o.side === 'r' || o.side === 'l') ? -90 : 0;
+    const lab = opText(o) + (o.approx ? '（位置だいたい）' : '');
+    tx(at(g, (sp.s0 + sp.s1) / 2, 200), lab, fpx(100, 10, 15), (o.h && (o.cat !== 'window' || o.sill) && !o.approx) ? c : '#d32f2f', rot);
+  }
+  // 寸法（壁の外側。区切り寸法と全体の寸法）
+  for (const side of SIDES) {
+    const g = geo(p, side), L = wlen(r, side);
+    const sps = ops.filter(x => x.o.side === side).map(x => ({o: x.o, sp: span({x: p.X, y: p.Y}, x.o)})).filter(z => z.sp);
+    const rot = (side === 'r' || side === 'l') ? -90 : 0;
+    const d1 = -t - 30 / V.s, d2 = -t - (sps.length ? 62 : 30) / V.s;
+    if (sps.length && L) {
+      const marks = [{s: 0}, {s: L}];
+      for (const z of sps) { marks.push({s: z.sp.s0, o: z.o, e: 0}); marks.push({s: z.sp.s1, o: z.o, e: 1}); }
+      marks.sort((a, b) => a.s - b.s);
+      for (let i = 0; i + 1 < marks.length; i++) {
+        const a = marks[i], b = marks[i + 1], len = b.s - a.s;
+        if (len <= 0) continue;
+        // 測った数字は黒、引き算で出した数字は灰色
+        let measured = false;
+        if (a.o && b.o && a.o === b.o) measured = true;                                   // 幅 W
+        else if (a.s === 0 && b.o && b.o.from === 'left' && b.e === 0) measured = true;      // 左の角から
+        else if (b.s === L && a.o && a.o.from === 'right' && a.e === 1) measured = true;     // 右の角から
+        dim(g, a.s, b.s, d1, fmt(len), measured ? '#111' : '#90a4ae', rot);
+      }
+    }
+    dim(g, 0, g.L, d2, L ? fmt(L) : (side === 't' || side === 'b' ? 'X がまだ' : 'Y がまだ'), L ? '#111' : '#d32f2f', rot);
+    // 壁の名前（北・東…）
+    tx(at(g, g.L / 2, d2 - 32 / V.s), wname(r, side), fpx(120, 12, 16), '#1565c0', rot, 'font-weight="bold"');
+  }
+  // 部屋名・面積・天井高
+  const cx = p.ox + p.X / 2, cy = p.oy + p.Y / 2, f1 = fpx(220, 13, 26), f2 = fpx(160, 11, 19);
+  tx([cx, cy - f1 * 0.9 / V.s], r.name || '部屋名がまだ', f1, r.name ? '#111' : '#d32f2f', 0, 'font-weight="bold"');
+  tx([cx, cy + f2 * 0.3 / V.s], p.ph ? 'X・Y がまだ' : areaS(areaT(r)), f2, p.ph ? '#d32f2f' : '#111');
+  tx([cx, cy + f2 * 1.5 / V.s], r.ceiling ? `天井 ${fmt(r.ceiling)}` : '天井高がまだ', f2 * 0.85, r.ceiling ? '#455a64' : '#d32f2f');
+  // 北の向き（部屋ごと）
+  const ns = SIDES[(4 - DIRS.indexOf(r.top)) % 4], gn = geo(p, ns), mid = at(gn, gn.L / 2, 0);
+  const ctr = [cx, cy], u = [mid[0] - cx, mid[1] - cy], ul = Math.hypot(u[0], u[1]) || 1, uu = [u[0] / ul, u[1] / ul];
+  const ac = [cx, cy - f1 * 2.5 / V.s], al = 16 / V.s;
+  const tip = [ac[0] + uu[0] * al, ac[1] + uu[1] * al], tail = [ac[0] - uu[0] * al, ac[1] - uu[1] * al], pr = [-uu[1], uu[0]];
+  pg([tip, [ac[0] + pr[0] * al * 0.45, ac[1] + pr[1] * al * 0.45], [ac[0] - pr[0] * al * 0.45, ac[1] - pr[1] * al * 0.45]], '#1565c0');
+  ln(ac, tail, '#1565c0', 2);
+  tx([tip[0] + uu[0] * 12 / V.s, tip[1] + uu[1] * 12 / V.s], '北', 13, '#1565c0', 0, 'font-weight="bold"');
+}
+function dim(g, a, b, n, label, c, rot) {
+  const col = '#78909c';
+  const p1 = at(g, a, n), p2 = at(g, b, n);
+  ln(p1, p2, col, 0.8);
+  for (const s of [a, b]) {
+    ln(at(g, s, -T() - 6 / V.s), at(g, s, n - 5 / V.s), col, 0.6);
+    const [x, y] = P(at(g, s, n)).map(Number); out.push(`<line x1="${x - 4}" y1="${y + 4}" x2="${x + 4}" y2="${y - 4}" stroke="#37474f" stroke-width="1.2"/>`);
+  }
+  tx(at(g, (a + b) / 2, n - 11 / V.s), label, fpx(110, 11, 15), c, rot);
+}
+function sym(g, o, sp, c) {               // 扉・窓の記号（s：左の角から、n：部屋の内側へ。壁は n=-t〜0）
+  const t = T(), {s0, s1} = sp, w = s1 - s0, mid = (s0 + s1) / 2, L = (a, b, wd = 1.3, ex = '') => ln(at(g, ...a), at(g, ...b), c, wd, ex);
+  const arc = (sh, sOther, n0, vs, rad) => { const sg = Math.sign(sOther - sh) || 1, pts = []; for (let i = 0; i <= 12; i++) { const th = Math.PI / 2 * i / 12; pts.push(at(g, sh + sg * rad * Math.cos(th), n0 + vs * rad * Math.sin(th))); } pl(pts, c, 0.9); };
+  const panel = (a, b, n1, n2, ex = '') => { L([a, n1], [b, n1], 1.1, ex); L([a, n2], [b, n2], 1.1, ex); L([a, n1], [a, n2], 1.1, ex); L([b, n1], [b, n2], 1.1, ex); };
+  if (o.cat === 'door') {
+    const inn = o.swing !== 'out', n0 = inn ? 0 : -t, vs = inn ? 1 : -1;
+    if (o.type === '片開きドア') {
+      const sh = o.hinge === 'right' ? s1 : s0, so = o.hinge === 'right' ? s0 : s1;
+      L([sh, n0], [sh, n0 + vs * w], 2); arc(sh, so, n0, vs, w);
+    } else if (o.type === '両開きドア') {
+      L([s0, n0], [s0, n0 + vs * w / 2], 2); arc(s0, mid, n0, vs, w / 2);
+      L([s1, n0], [s1, n0 + vs * w / 2], 2); arc(s1, mid, n0, vs, w / 2);
+    } else if (o.type === '片引き戸' || o.type === '引込み戸') {
+      const dir = o.pull === 'right' ? 1 : -1, n1 = -t * 0.5 - 12, n2 = -t * 0.5 + 12;
+      panel(s0 - 20, s1 + 20, n1, n2);
+      panel(s0 - 20 + dir * w, s1 + 20 + dir * w, n1, n2, 'stroke-dasharray="5 4"');
+      const y = 110, a0 = mid - dir * w * 0.2, a1 = mid + dir * w * 0.2;
+      L([a0, y], [a1, y], 1.2); L([a1, y], [a1 - dir * 50, y + 35], 1.2); L([a1, y], [a1 - dir * 50, y - 35], 1.2);
+    } else if (o.type === '引き違い戸') {
+      panel(s0, mid + 25, -t * 0.5 + 2, -t * 0.5 + 22); panel(mid - 25, s1, -t * 0.5 - 22, -t * 0.5 - 2);
+    } else if (o.type === '折れ戸') {
+      pl([at(g, s0, 0), at(g, s0 + w / 4, w * 0.3), at(g, mid, 0), at(g, mid + w / 4, w * 0.3), at(g, s1, 0)], c, 1.5);
+    } else L([s0, -t / 2], [s1, -t / 2], 1.5);
+  } else if (o.cat === 'window') {
+    L([s0, 0], [s1, 0], 0.9); L([s0, -t], [s1, -t], 0.9);
+    if (o.type === '引き違い') { L([s0, -t * 0.42], [mid + 30, -t * 0.42], 2); L([mid - 30, -t * 0.58], [s1, -t * 0.58], 2); }
+    else if (o.type === '上げ下げ') { L([s0, -t * 0.42], [s1, -t * 0.42], 2); L([s0, -t * 0.58], [s1, -t * 0.58], 2); }
+    else L([s0, -t * 0.5], [s1, -t * 0.5], 2);
+  } else {
+    if (o.sill) { L([s0, 0], [s1, 0], 0.9); L([s0, -t], [s1, -t], 0.9); }
+    else L([s0, -t / 2], [s1, -t / 2], 0.7, 'stroke-dasharray="3 5"');
+  }
+}
+
+// ---------- 見る範囲（全体・指で動かす・2本指で大きく） ----------
+function fit() {
+  const rc = svg.getBoundingClientRect();
+  if (!D || !rc.width) return;
+  const pl = placed(floor), t = T();
+  if (!pl.length) { V = {x: -500, y: -500, s: 0.1}; return; }
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of pl) { x0 = Math.min(x0, p.ox - t); y0 = Math.min(y0, p.oy - t); x1 = Math.max(x1, p.ox + p.X + t); y1 = Math.max(y1, p.oy + p.Y + t); }
+  const pad = 95, top = 50;
+  const s = Math.min((rc.width - 2 * pad) / (x1 - x0), (rc.height - 2 * pad - top) / (y1 - y0));
+  V.s = Math.max(0.01, s);
+  V.x = x0 - (rc.width / V.s - (x1 - x0)) / 2;
+  V.y = y0 - ((rc.height - top) / V.s - (y1 - y0)) / 2 - top / V.s;
+}
+const pts = new Map(); let gest = null;
+const rel = e => { const rc = svg.getBoundingClientRect(); return [e.clientX - rc.left, e.clientY - rc.top]; };
+svg.addEventListener('pointerdown', e => {
+  if (!D) return;
+  svg.setPointerCapture(e.pointerId); pts.set(e.pointerId, rel(e));
+  if (pts.size === 1) { const [x, y] = rel(e); gest = {m: 'tap', sx: x, sy: y, vx: V.x, vy: V.y}; }
+  else if (pts.size === 2) { const [a, b] = [...pts.values()]; gest = {m: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], V: {...V}}; }
+});
+svg.addEventListener('pointermove', e => {
+  if (!gest || !pts.has(e.pointerId)) return;
+  pts.set(e.pointerId, rel(e));
+  if (gest.m === 'tap' || gest.m === 'pan') {
+    const [x, y] = rel(e);
+    if (gest.m === 'tap' && Math.hypot(x - gest.sx, y - gest.sy) > 10) gest.m = 'pan';
+    if (gest.m === 'pan') { V.x = gest.vx - (x - gest.sx) / V.s; V.y = gest.vy - (y - gest.sy) / V.s; draw(); }
+  } else if (gest.m === 'pinch' && pts.size === 2) {
+    const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const s = Math.max(0.005, Math.min(3, gest.V.s * d / gest.d));
+    const wx = gest.c[0] / gest.V.s + gest.V.x, wy = gest.c[1] / gest.V.s + gest.V.y;
+    V.s = s; V.x = wx - c[0] / s; V.y = wy - c[1] / s; draw();
+  }
+});
+function pend(e) {
+  if (!pts.has(e.pointerId)) return;
+  if (gest && gest.m === 'tap' && pts.size === 1 && e.type === 'pointerup') { const [x, y] = rel(e); onTap(x / V.s + V.x, y / V.s + V.y); }
+  pts.delete(e.pointerId);
+  if (gest && gest.m === 'pinch') gest = {m: 'done'};
+  if (!pts.size) gest = null;
+}
+svg.addEventListener('pointerup', pend); svg.addEventListener('pointercancel', pend);
+svg.addEventListener('wheel', e => {
+  e.preventDefault(); const [x, y] = rel(e), wx = x / V.s + V.x, wy = y / V.s + V.y;
+  V.s = Math.max(0.005, Math.min(3, V.s * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); V.x = wx - x / V.s; V.y = wy - y / V.s; draw();
+}, {passive: false});
+$('#floors').addEventListener('click', e => {
+  const b = e.target.closest('[data-f]'); if (!b) return;
+  floor = +b.dataset.f;
+  if (sel && sel.t !== 'site') { const id = sel.rid || sel.id; if (!room(id) || room(id).floor !== floor) sel = null; }
+  fit(); refresh();
+});
+
+// ---------- 図を触ったとき ----------
+function hit(w, wallOnly) {
+  const t = T(), tol = 26 / V.s;
+  if (!wallOnly) for (const p of PL) for (const o of p.r.openings) {
+    const sp = span({x: p.X, y: p.Y}, o); if (!sp) continue;
+    const [s, n] = local(geo(p, o.side), w);
+    if (s >= sp.s0 - tol && s <= sp.s1 + tol && n >= -t - tol && n <= 260 + tol) return {k: 'op', p, o};
+  }
+  for (const p of PL) for (const side of SIDES) {
+    const g = geo(p, side), [s, n] = local(g, w);
+    if (s >= 0 && s <= g.L && n >= -t - tol && n <= tol) return {k: 'wall', p, side, s};
+  }
+  for (const p of PL) if (w[0] >= p.ox && w[0] <= p.ox + p.X && w[1] >= p.oy && w[1] <= p.oy + p.Y) return {k: 'room', p};
+  return null;
+}
+const r10 = v => Math.max(10, Math.round(v / 10) * 10);
+function approxPos(r, side, s, d) {       // 触った所から、近い方の角からのだいたいの寄り寸法
+  const L = wlen(r, side) || 0, half = (d.w || 0) / 2;
+  if (!L || s <= L / 2) { d.from = 'left'; d.dist = r10(s - half); } else { d.from = 'right'; d.dist = r10(L - s - half); }
+  d.approx = true;
+}
+function onTap(wx, wy) {
+  if (sel && sel.t === 'op') {           // 入力中：その部屋の壁を触ると、壁と位置が入る（ほかの窓などの上でも）
+    const h = hit([wx, wy], true);
+    if (h && h.p.r.id === sel.rid && h.k === 'wall') {
+      { sel.draft.side = h.side; if (!sel.draft.dist || sel.draft.approx) approxPos(h.p.r, h.side, h.s, sel.draft); }
+      panel(); draw();
+    } else toast('入力中です。「決める」か「やめる」を押してください');
+    return;
+  }
+  const h = hit([wx, wy]);
+  if (!h) sel = null;
+  else if (h.k === 'op') sel = {t: 'op', rid: h.p.r.id, draft: clone(h.o), isNew: false};
+  else if (h.k === 'wall') sel = {t: 'wall', rid: h.p.r.id, side: h.side, s: h.s};
+  else sel = {t: 'room', id: h.p.r.id};
+  refresh();
+}
+
+// ---------- 右の欄 ----------
+const seg = (a, items, cur, miss) => `<div class="seg${miss ? ' miss' : ''}">${items.map(([v, l]) => `<button data-a="${a}" data-v="${esc(v)}" class="${String(cur) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+const inp = (k, v, ph = '', miss = false) => `<input data-k="${k}" inputmode="numeric" enterkeyhint="next" value="${v == null ? '' : v}" placeholder="${ph}" class="${miss ? 'miss' : ''}">`;
+function checks(onlyRoom) {               // 測り忘れ・おかしい所
+  const res = [];
+  for (const r of D.rooms) {
+    if (onlyRoom && r.id !== onlyRoom) continue;
+    const nm = `${r.floor}階 ${r.name || '（部屋名なし）'}`, go = `room:${r.id}`;
+    if (!r.name) res.push([go, `${nm}：部屋名がまだ`]);
+    if (!r.x || !r.y) res.push([go, `${nm}：X・Y がまだ`]);
+    if (!r.ceiling) res.push([go, `${nm}：天井高がまだ`]);
+    for (const o of r.openings) {
+      const on = `${nm} ${wname(r, o.side)}の${CAT[o.cat]}`, g2 = `op:${r.id}:${o.id}`, miss = [];
+      if (!o.w) miss.push('W'); if (!o.h) miss.push('H'); if (!o.dist) miss.push('寄り寸法');
+      if (o.cat === 'window' && !o.sill) miss.push('床から窓の下まで');
+      if (needHinge(o) && !o.hinge) miss.push('ちょうつがいの左右');
+      if (needSwing(o) && !o.swing) miss.push('内開き・外開き');
+      if (needPull(o) && !o.pull) miss.push('開く向き');
+      if (o.cat === 'open' && o.frame == null) miss.push('枠のあり・なし');
+      if (miss.length) res.push([g2, `${on}：${miss.join('・')}がまだ`]);
+      if (o.approx) res.push([g2, `${on}：寄り寸法がだいたいのまま`]);
+      const sp = span(r, o), L = wlen(r, o.side);
+      if (sp && L && (sp.s0 < 0 || sp.s1 > L)) res.push([g2, `${on}：壁の長さ（${fmt(L)}）をこえています`]);
+      if (sp) for (const o2 of r.openings) {
+        if (o2 === o || o2.side !== o.side || r.openings.indexOf(o2) < r.openings.indexOf(o)) continue;
+        const s2 = span(r, o2); if (s2 && s2.s0 < sp.s1 && sp.s0 < s2.s1) res.push([g2, `${on}：${CAT[o2.cat]}と重なっています`]);
+      }
+    }
+  }
+  return res;
+}
+const chkHTML = res => `<ul class="chk" id="chk">${res.length ? res.map(([g, m]) => `<li data-a="go" data-v="${esc(g)}">${esc(m)}</li>`).join('') : '<li class="g">測り忘れはありません</li>'}</ul>`;
+function totalsHTML() {
+  let h = '', all = 0;
+  for (const f of [1, 2, 3]) {
+    const rs = D.rooms.filter(r => r.floor === f); if (!rs.length) continue;
+    const sum = rs.reduce((a, r) => a + (areaT(r) || 0), 0); all += sum;
+    h += `<div>${f}階の合計　<b>${areaS(sum)}</b></div>`;
+  }
+  return h ? `<div class="tot">${h}<div>全部の合計　<b>${areaS(all)}</b></div><div class="hint">部屋ごとに小数第2位を切り上げて、足しています。</div></div>` : '';
+}
+function panel() {
+  const el = $('#side');
+  $('#b_undo').disabled = !hist.length;
+  if (!D) { el.innerHTML = '<p class="hint">現場を作るか、開いてください。</p>'; return; }
+  if (!sel) el.innerHTML = siteHTML();
+  else if (sel.t === 'site') el.innerHTML = setHTML();
+  else if (sel.t === 'room') el.innerHTML = roomHTML(room(sel.id));
+  else if (sel.t === 'wall') el.innerHTML = wallHTML();
+  else if (sel.t === 'op') el.innerHTML = opHTML();
+}
+function siteHTML() {
+  const s = D.settings, rs = D.rooms.filter(r => r.floor === floor);
+  return `<h2>${esc(D.site)}</h2>
+    <div class="hint">壁厚 ${s.wall_t}${PILLAR[s.pillar] ? `（${PILLAR[s.pillar][0]}）` : ''}・目盛り ${fmt(s.module)}</div>
+    <button data-a="settings" style="font-size:15px;min-height:40px">現場の決まりを見る・直す</button>
+    <h3>${floor}階の部屋</h3>
+    <div class="list">${rs.map(r => `<button data-a="room" data-v="${r.id}">${esc(r.name || '（部屋名なし）')}　${r.x && r.y ? `${fmt(r.x)}×${fmt(r.y)}　${areaS(areaT(r))}` : '<span style="color:#d32f2f">X・Y がまだ</span>'}</button>`).join('') || '<p class="hint">まだありません。</p>'}</div>
+    <div class="btns"><button class="pri" data-a="addroom">＋ 部屋を足す（${floor}階）</button></div>
+    <h3>床面積</h3>${totalsHTML() || '<p class="hint">X・Y を入れると出ます。</p>'}
+    <h3>測り忘れ</h3>${chkHTML(checks())}
+    <h3>保存</h3>
+    <div class="hint">入れたものは、この iPad の中に自動で残ります。「保存」で Google ドライブの 実測 › ${esc(D.site)} に入れます${D.file ? `（${esc(D.file)}）` : ''}。</div>
+    <div class="btns"><button class="pri" data-a="gsave">Google ドライブに保存</button><button data-a="export">iPad のファイルに書き出す</button></div>`;
+}
+function setHTML() {
+  const s = D.settings;
+  return `<button data-a="home" style="font-size:15px;min-height:40px">← 現場に戻る</button><h2>現場の決まり</h2>
+    <div class="fld"><label>現場名</label>${D.file ? `<div class="big">${esc(D.site)}</div><div class="hint">ドライブに保存したあとは変えられません（フォルダとファイルの名前に使っているため）。</div>` : `<input class="txt" data-k="s.site" value="${esc(D.site)}">`}</div>
+    <div class="fld"><label>柱の太さ（壁の厚み）</label>${seg('s.pillar', [['105', '柱105角 → 130'], ['120', '柱120角 → 145'], ['other', 'その他']], s.pillar)}
+      ${s.pillar === 'other' ? `<div class="row" style="margin-top:8px">${inp('s.wall', s.wall_t, '壁厚')}<span class="unit">mm</span></div>` : ''}
+      <div class="hint">変えると、この現場の部屋の壁が全部その厚みになります。</div></div>
+    <div class="fld"><label>目盛り（モジュール）</label>${seg('s.module', [[910, '910（尺）'], [1000, '1,000（メーター）']], s.module)}
+      <div class="hint">部屋どうしをくっつけるときの吸い付きと通り芯に使います（後の段で作ります）。</div></div>`;
+}
+function roomHTML(r) {
+  if (!r) return siteHTML();
+  const names = [...ROOM_NAMES, ...customNames()];
+  const custom = r.name && !names.includes(r.name);
+  let ops = '';
+  for (const side of [...SIDES].sort((a, b) => DIRS.indexOf(wname(r, a)) - DIRS.indexOf(wname(r, b)))) {   // 北・東・南・西の順
+    const os = r.openings.filter(o => o.side === side);
+    ops += `<div class="w">${wname(r, side)}の壁　${wlen(r, side) ? fmt(wlen(r, side)) : '—'}</div>` +
+      (os.map(o => `<button data-a="op" data-v="${o.id}">${CAT[o.cat]}　${esc(opText(o))}　${o.dist ? `${o.from === 'right' ? '右' : '左'}から${fmt(o.dist)}${o.approx ? '（だいたい）' : ''}` : ''}</button>`).join('') || '');
+  }
+  return `<button data-a="home" style="font-size:15px;min-height:40px">← 現場に戻る</button>
+    <h2>部屋　${esc(r.name || '')}</h2>
+    <div class="fld"><label>階</label>${seg('r.floor', [[1, '1階'], [2, '2階'], [3, '3階']], r.floor)}</div>
+    <div class="fld"><label>部屋名</label>${seg('r.name', names.map(n => [n, esc(n)]), r.name, !r.name)}
+      <div class="row" style="margin-top:8px"><input class="txt" data-k="r.name" value="${esc(r.name || '')}" placeholder="ほかの名前は、ここに書く" style="flex:1;width:auto"></div>
+      <div id="r_addname">${custom ? `<button data-a="r.addname" style="font-size:15px;min-height:40px;margin-top:6px">「${esc(r.name)}」をボタンに足す</button>` : ''}</div></div>
+    <div class="fld"><label>図の上の向き（図の上の壁が、どの方角か）</label>${seg('r.top', DIRS.map(d => [d, d]), r.top)}</div>
+    <div class="fld"><label>X（図の横の長さ。内のり）</label><div class="row">${inp('r.x', r.x, '', !r.x)}<span class="unit">mm</span></div></div>
+    <div class="fld"><label>Y（図の縦の長さ。内のり）</label><div class="row">${inp('r.y', r.y, '', !r.y)}<span class="unit">mm</span></div></div>
+    <div class="fld"><label>天井高</label><div class="row">${inp('r.ceiling', r.ceiling, '', !r.ceiling)}<span class="unit">mm</span></div></div>
+    <div class="fld"><label>床面積</label><div class="big" id="r_area">${r.x && r.y ? areaS(areaT(r)) : '—'}</div></div>
+    <h3>扉・窓・開口</h3>
+    <div class="hint">下のボタンか、図の壁を触って足します。</div>
+    <div class="btns" style="margin-top:4px"><button data-a="addop" data-v="door">＋ 扉</button><button data-a="addop" data-v="window">＋ 窓</button><button data-a="addop" data-v="open">＋ 開口</button></div>
+    <div class="list">${ops}</div>
+    <h3>この部屋の測り忘れ</h3>${chkHTML(checks(r.id))}
+    <div class="btns" style="margin-top:24px"><button class="dan" data-a="r.del">この部屋を消す</button></div>`;
+}
+function wallHTML() {
+  const r = room(sel.rid), L = wlen(r, sel.side), s = sel.s;
+  return `<button data-a="room" data-v="${r.id}" style="font-size:15px;min-height:40px">← 部屋に戻る</button>
+    <h2>${esc(r.name || '部屋')}　${wname(r, sel.side)}の壁</h2>
+    <div class="hint">壁の長さ ${L ? fmt(L) : '—'}。触った所は、部屋の中から見て${L && s > L / 2 ? `右から約 ${fmt(r10(L - s))}` : `左から約 ${fmt(r10(s))}`}。</div>
+    <div class="btns"><button class="pri" data-a="w.add" data-v="door">扉を足す</button><button class="pri" data-a="w.add" data-v="window">窓を足す</button><button class="pri" data-a="w.add" data-v="open">開口を足す</button></div>
+    <div class="hint" style="margin-top:12px">寄り寸法は、触った所からだいたいの数字を入れます。測った数字に直してください。</div>`;
+}
+function opHTML() {
+  const d = sel.draft, r = room(sel.rid), c = d.cat;
+  const types = c === 'door' ? DOORS : c === 'window' ? WINDOWS : null;
+  return `<h2>${CAT[c]}を${sel.isNew ? '足す' : '直す'}　<small style="font-size:15px;color:#607d8b">${esc(r.name || '')}</small></h2>
+    ${types ? `<div class="fld"><label>種類</label>${seg('d.type', types.map(x => [x, x]), d.type, !d.type)}</div>` : ''}
+    <div class="fld"><label>どの壁か（図の壁を触っても選べます）</label>${seg('d.side', SIDES.map(s => [s, `${wname(r, s)}　${wlen(r, s) ? fmt(wlen(r, s)) : ''}`]), d.side, !d.side)}</div>
+    ${needHinge(d) ? `<div class="fld"><label>吊り元（ちょうつがい側）。部屋の中から見て</label>${seg('d.hinge', [['left', '左'], ['right', '右']], d.hinge, !d.hinge)}</div>` : ''}
+    ${needSwing(d) ? `<div class="fld"><label>開き方</label>${seg('d.swing', [['in', '内開き（部屋の中へ開く）'], ['out', '外開き']], d.swing, !d.swing)}</div>` : ''}
+    ${needPull(d) ? `<div class="fld"><label>戸が開く向き。部屋の中から見て</label>${seg('d.pull', [['left', '左へ開く'], ['right', '右へ開く']], d.pull, !d.pull)}</div>` : ''}
+    <div class="fld"><label>W（幅）${c === 'window' ? '　内のり' : ''}</label><div class="row">${inp('d.w', d.w, '', !d.w)}<span class="unit">mm</span></div></div>
+    <div class="fld"><label>H（高さ）</label><div class="row">${inp('d.h', d.h, '', !d.h)}<span class="unit">mm</span></div></div>
+    <div class="fld"><label>寄り寸法（部屋の中からこの壁を見て、角から${CAT[c]}の近い方の端まで）</label>
+      ${seg('d.from', [['left', '左の角から'], ['right', '右の角から']], d.from)}
+      <div class="row" style="margin-top:8px">${inp('d.dist', d.dist, '', !d.dist || d.approx)}<span class="unit">mm</span><span class="unit" id="d_approx" style="color:#d32f2f">${d.approx ? 'だいたいの数字です' : ''}</span></div></div>
+    ${c === 'window' ? `<div class="fld"><label>床から窓の下までの高さ</label><div class="row">${inp('d.sill', d.sill, '', !d.sill)}<span class="unit">mm</span></div></div>` : ''}
+    ${c === 'open' ? `<div class="fld"><label>床から開口の下までの高さ（腰がある開口だけ。床までの開口は空のまま）</label><div class="row">${inp('d.sill', d.sill)}<span class="unit">mm</span></div></div>
+      <div class="fld"><label>枠（入口枠・額縁）</label>${seg('d.frame', [['true', 'あり'], ['false', 'なし']], d.frame, d.frame == null)}</div>` : ''}
+    <p class="warn" id="d_warn">${esc(opWarn())}</p>
+    <div class="btns"><button class="pri" data-a="d.ok">決める</button><button data-a="d.cancel">やめる</button>${sel.isNew ? '' : '<button class="dan" data-a="d.del">消す</button>'}</div>`;
+}
+function opWarn() {
+  const d = sel.draft, r = room(sel.rid), sp = span(r, d), L = wlen(r, d.side), w = [];
+  if (sp && L && (sp.s0 < 0 || sp.s1 > L)) w.push(`壁の長さ（${fmt(L)}）をこえています`);
+  if (sp) for (const o of r.openings) { if (o.id === d.id || o.side !== d.side) continue; const s2 = span(r, o); if (s2 && s2.s0 < sp.s1 && sp.s0 < s2.s1) w.push(`ほかの${CAT[o.cat]}と重なっています`); }
+  return w.join('。');
+}
+function newOp(cat, side) {
+  return {id: uid(), cat, type: cat === 'open' ? '開口' : null, side: side || null, from: 'left', dist: null, w: null, h: null, sill: null,
+    hinge: null, swing: null, pull: null, frame: null};
+}
+function cleanOp(d) {
+  const o = clone(d);
+  if (!needHinge(o)) delete o.hinge; if (!needSwing(o)) delete o.swing; if (!needPull(o)) delete o.pull;
+  if (o.cat !== 'open') delete o.frame; if (o.cat === 'door') delete o.sill;
+  if (!o.approx) delete o.approx;
+  return o;
+}
+
+$('#side').addEventListener('click', e => {
+  const b = e.target.closest('[data-a]'); if (!b) return;
+  const a = b.dataset.a, v = b.dataset.v;
+  const r = sel && (sel.t === 'room' ? room(sel.id) : sel.rid ? room(sel.rid) : null);
+  if (a === 'home') sel = null;
+  else if (a === 'settings') sel = {t: 'site'};
+  else if (a === 'room') { const rr = room(v); if (rr.floor !== floor) { floor = rr.floor; fit(); } sel = {t: 'room', id: v}; }
+  else if (a === 'addroom') {
+    const nr = {id: uid(), floor, name: '', top: (D.rooms.filter(x => x.floor === floor).slice(-1)[0] || {}).top || '北', x: null, y: null, ceiling: null, openings: []};
+    change(() => D.rooms.push(nr)); sel = {t: 'room', id: nr.id}; fit();
+  }
+  else if (a === 'r.floor') { change(() => r.floor = +v); floor = +v; fit(); }
+  else if (a === 'r.name') change(() => r.name = v);
+  else if (a === 'r.addname') { const cn = customNames(); if (!cn.includes(r.name)) { cn.push(r.name); localStorage.setItem('jissoku2:names', JSON.stringify(cn)); } toast(`「${r.name}」をボタンに足しました`); }
+  else if (a === 'r.top') change(() => r.top = v);
+  else if (a === 'r.del') { if (!confirm(`「${r.name || '部屋'}」を消しますか？（「元に戻す」で戻せます）`)) return; change(() => D.rooms = D.rooms.filter(x => x !== r)); sel = null; fit(); }
+  else if (a === 'addop') sel = {t: 'op', rid: r.id, draft: newOp(v), isNew: true};
+  else if (a === 'w.add') { const d = newOp(v, sel.side); approxPos(r, sel.side, sel.s, d); sel = {t: 'op', rid: r.id, draft: d, isNew: true}; }
+  else if (a === 'op') sel = {t: 'op', rid: r.id, draft: clone(r.openings.find(o => o.id === v)), isNew: false};
+  else if (a.startsWith('d.') && a !== 'd.ok' && a !== 'd.cancel' && a !== 'd.del') {
+    const k = a.slice(2); sel.draft[k] = k === 'frame' ? v === 'true' : v;
+  }
+  else if (a === 'd.ok') {
+    const d = sel.draft;
+    if (!d.type) { $('#d_warn').textContent = '種類を選んでください'; return; }
+    if (!d.side) { $('#d_warn').textContent = 'どの壁か選んでください'; return; }
+    change(() => { const i = r.openings.findIndex(o => o.id === d.id); const o = cleanOp(d); if (i >= 0) r.openings[i] = o; else r.openings.push(o); });
+    sel = {t: 'room', id: r.id};
+  }
+  else if (a === 'd.cancel') sel = {t: 'room', id: r.id};
+  else if (a === 'd.del') { if (!confirm('この' + CAT[sel.draft.cat] + 'を消しますか？（「元に戻す」で戻せます）')) return; change(() => r.openings = r.openings.filter(o => o.id !== sel.draft.id)); sel = {t: 'room', id: r.id}; }
+  else if (a === 'go') {
+    const [k, rid, oid] = v.split(':'), rr = room(rid);
+    if (rr.floor !== floor) { floor = rr.floor; fit(); }
+    sel = k === 'op' ? {t: 'op', rid, draft: clone(rr.openings.find(o => o.id === oid)), isNew: false} : {t: 'room', id: rid};
+  }
+  else if (a === 's.pillar') change(() => { D.settings.pillar = v; if (PILLAR[v]) D.settings.wall_t = PILLAR[v][1]; });
+  else if (a === 's.module') change(() => D.settings.module = +v);
+  else if (a === 'gsave') { saveDrive(); return; }
+  else if (a === 'export') { exportFile(); return; }
+  refresh();
+});
+let snap = null;
+$('#side').addEventListener('focusin', e => { if (e.target.dataset.k) snap = JSON.stringify(D); });
+$('#side').addEventListener('input', e => {
+  const k = e.target.dataset.k; if (!k) return;
+  const val = e.target.value;
+  if (k.startsWith('d.')) {
+    const f = k.slice(2); sel.draft[f] = num(val);
+    if (f === 'dist') { sel.draft.approx = false; $('#d_approx').textContent = ''; }
+    e.target.classList.toggle('miss', f !== 'sill' || sel.draft.cat === 'window' ? !sel.draft[f] : false);
+    $('#d_warn').textContent = opWarn(); draw(); return;
+  }
+  if (k === 's.site') { D.site = val.trim() || D.site; return; }
+  if (k === 's.wall') { const n = num(val); if (n) D.settings.wall_t = n; draw(); return; }
+  const r = room(sel.id);
+  if (k === 'r.name') {
+    r.name = val.trim();
+    const names = [...ROOM_NAMES, ...customNames()];
+    document.querySelectorAll('[data-a="r.name"]').forEach(b => b.classList.toggle('on', b.dataset.v === r.name));
+    $('#r_addname').innerHTML = r.name && !names.includes(r.name) ? `<button data-a="r.addname" style="font-size:15px;min-height:40px;margin-top:6px">「${esc(r.name)}」をボタンに足す</button>` : '';
+  } else {
+    r[k.slice(2)] = num(val); e.target.classList.toggle('miss', !num(val));
+    $('#r_area').textContent = r.x && r.y ? areaS(areaT(r)) : '—';
+  }
+  draw();
+});
+$('#side').addEventListener('change', e => {
+  const k = e.target.dataset.k; if (!k || k.startsWith('d.') || snap == null) return;
+  if (JSON.stringify(D) !== snap) { hist.push(snap); if (hist.length > 100) hist.shift(); dirty = true; save(); const c = $('#chk'); if (c && sel && sel.t === 'room') c.outerHTML = chkHTML(checks(sel.id)); }
+  snap = null;
+});
+$('#side').addEventListener('keydown', e => {      // 「次へ」で次の入力欄へ
+  if (e.key !== 'Enter' || !e.target.dataset.k) return;
+  e.preventDefault();
+  const all = [...document.querySelectorAll('#side input[data-k]')], i = all.indexOf(e.target);
+  if (all[i + 1]) all[i + 1].focus(); else e.target.blur();
+});
+function refresh() { if (D && sel && sel.t === 'room' && !room(sel.id)) sel = null; panel(); draw(); if (D) save(); }
+
+$('#b_home').onclick = () => { if (sel && sel.t === 'op') { toast('入力中の' + CAT[sel.draft.cat] + 'を「決める」か「やめる」にしてください'); return; } showStart(); };
+$('#b_undo').onclick = () => { if (!hist.length) return; D = JSON.parse(hist.pop()); dirty = true; if (sel && sel.t === 'op') sel = {t: 'room', id: sel.rid}; refresh(); };
+$('#b_fit').onclick = () => { fit(); draw(); };
+$('#b_save').onclick = () => saveDrive();
+window.addEventListener('resize', () => { if (D) { fit(); draw(); } });
+
+function exportFile() {
+  if (!D.file) D.file = `${ymd()}_${D.site}_実測.json`;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(D, null, 1)], {type: 'application/json'}));
+  a.download = D.file; document.body.appendChild(a); a.click(); a.remove();
+  save(); toast(`${D.file} を書き出しました`);
+}
+
+// ---------- Google ドライブ（許可はドライブ全体。触るのは「実測」フォルダの中だけ） ----------
+const CLIENT_ID = '332458196500-76atl3lol1g09k4n3nb053qvb96j5fjf.apps.googleusercontent.com';   // Google Cloud「jissoku-nyuryoku」の登録（今までの入力画面と同じ）
+const SCOPE = 'https://www.googleapis.com/auth/drive';
+const FOLDER = 'application/vnd.google-apps.folder';
+let gtok = null, gexp = 0, tokc = null;
+function getToken() {                     // ボタンを押したすぐ後に呼ぶ（ログインの小さな画面が開けるように）
+  return new Promise((res, rej) => {
+    if (gtok && Date.now() < gexp - 60000) return res(gtok);
+    if (!(window.google && google.accounts && google.accounts.oauth2)) return rej(new Error('Google のログインの部品が読めません。ネットを確かめてください'));
+    if (!tokc) tokc = google.accounts.oauth2.initTokenClient({client_id: CLIENT_ID, scope: SCOPE, callback: () => {}});
+    tokc.callback = r => {
+      if (r.error) return rej(new Error('ログインできませんでした'));
+      if (!google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE)) return rej(new Error('ドライブの許可が付いていません。もう一度押して、許可に印を入れてください'));
+      gtok = r.access_token; gexp = Date.now() + (r.expires_in || 3600) * 1000; res(gtok);
+    };
+    tokc.error_callback = () => rej(new Error('ログインの画面が閉じられました'));
+    tokc.requestAccessToken();
+  });
+}
+async function gd(path, opt = {}) {
+  const t = await getToken();
+  let r;
+  try { r = await fetch('https://www.googleapis.com/' + path, Object.assign({}, opt, {headers: Object.assign({}, opt.headers || {}, {Authorization: 'Bearer ' + t})})); }
+  catch (e) { throw new Error('ネットにつながっていません'); }
+  if (r.status === 401) { gtok = null; throw new Error('ログインが切れました。もう一度押してください'); }
+  if (!r.ok) throw new Error('ドライブでうまくいきませんでした（' + r.status + '）');
+  return r;
+}
+const qq = s => encodeURIComponent(s);
+const qs = s => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+async function gList(q) { const r = await gd(`drive/v3/files?q=${qq(q + ' and trashed=false')}&fields=files(id,name,mimeType,modifiedTime)&orderBy=folder,name&pageSize=500`); return (await r.json()).files || []; }
+async function gText(id) { return (await gd(`drive/v3/files/${id}?alt=media`)).text(); }
+async function gMeta(id) { return (await gd(`drive/v3/files/${id}?fields=id,name,modifiedTime,trashed`)).json(); }
+async function gUpload(name, parent, body, type, id) {
+  const fd = new FormData();
+  fd.append('metadata', new Blob([JSON.stringify(id ? {} : {name, parents: [parent]})], {type: 'application/json'}));
+  fd.append('file', new Blob([body], {type}));
+  return (await gd(`upload/drive/v3/files${id ? '/' + id : ''}?uploadType=multipart&fields=id,modifiedTime`, {method: id ? 'PATCH' : 'POST', body: fd})).json();
+}
+async function rootFolder() {
+  const f = await gList(`name='実測' and 'root' in parents and mimeType='${FOLDER}'`);
+  if (!f.length) throw new Error('マイドライブに「実測」フォルダがありません');
+  return f[0];
+}
+async function browse() {
+  const el = $('#drvlist');
+  el.innerHTML = '<p>ドライブを見ています…</p>';
+  try { const f = await rootFolder(); br = {stack: [{id: f.id, name: '実測'}]}; await brShow(); }
+  catch (e) { el.innerHTML = `<p class="warn">${esc(e.message)}</p>`; }
+}
+async function brShow() {
+  const cur = br.stack[br.stack.length - 1], el = $('#drvlist');
+  el.innerHTML = '<p>ドライブを見ています…</p>';
+  const items = br.items = await gList(`'${cur.id}' in parents`);
+  const fol = items.filter(f => f.mimeType === FOLDER), js = items.filter(f => /_実測\.json$/.test(f.name));
+  let h = `<div class="path">${br.stack.map(s => esc(s.name)).join(' › ')}</div>`;
+  if (br.stack.length > 1) h += `<button data-n="up">↑ 上のフォルダへ</button>`;
+  h += js.map(f => `<button class="j" data-n="j" data-id="${f.id}">${esc(f.name)}</button>`).join('');
+  h += fol.map(f => `<button class="f" data-n="f" data-id="${f.id}">${esc(f.name)}</button>`).join('');
+  if (!fol.length && !js.length) h += '<p class="hint">この中には、フォルダも現場のデータもありません。</p>';
+  el.innerHTML = h;
+}
+async function openDrive(f) {
+  const cur = br.stack[br.stack.length - 1], path = br.stack.map(s => s.name).join('/');
+  let data;
+  try { data = JSON.parse(await gText(f.id)); } catch (e) { toast('読めないファイルでした'); return; }
+  if (data.kind !== '実測_現場') { toast('今までの実測アプリのファイルです。このアプリでは開けません'); return; }
+  let lv = null; try { lv = JSON.parse(localStorage.getItem(LKEY(data.id)) || 'null'); } catch (e) {}
+  const d = {folder: cur.id, path, fid: f.id, ftime: f.modifiedTime};
+  if (lv && lv.dirty && confirm(`この iPad の中に、ドライブに保存していない入力があります（${tstr(lv.ts)}）。\n「OK」：iPad の中の入力を使う\n「キャンセル」：ドライブのファイルを開く（iPad の中の入力は消えます）`)) {
+    openData(lv.D, d, true); toast('iPad の中の入力で開きました。終わったら「保存」でドライブに入れてください');
+  } else { openData(data, d, false); toast(`ドライブから開きました（${path}）`); }
+}
+async function saveDrive() {
+  if (!D) return;
+  if (sel && sel.t === 'op') { toast('入力中の' + CAT[sel.draft.cat] + 'を「決める」か「やめる」にしてから保存してください'); return; }
+  const st = $('#st');
+  try {
+    st.textContent = 'ドライブに保存しています…';
+    if (drv && drv.fid) {
+      const m = await gMeta(drv.fid);
+      if (m.trashed) drv.fid = null;
+      else if (drv.ftime && m.modifiedTime !== drv.ftime &&
+               !confirm('ドライブの現場のファイルが、開いた後に、ほかで書き換えられています。\nこの iPad の入力で上書きしますか？')) { save(); return; }
+    }
+    if (!drv || !drv.folder) {
+      const root = await rootFolder();
+      let f = (await gList(`name='${qs(D.site)}' and '${root.id}' in parents and mimeType='${FOLDER}'`))[0];
+      if (!f) f = await (await gd('drive/v3/files?fields=id', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: D.site, mimeType: FOLDER, parents: [root.id]})})).json();
+      drv = {folder: f.id, path: '実測/' + D.site, fid: null, ftime: null};
+    }
+    if (!D.file) D.file = `${ymd()}_${D.site}_実測.json`;
+    if (!drv.fid) {                       // 同じ名前のファイルがもうあるとき：同じ現場なら聞いて上書き、ほかのものなら止める
+      const ex = (await gList(`name='${qs(D.file)}' and '${drv.folder}' in parents`))[0];
+      if (ex) {
+        let o = null; try { o = JSON.parse(await gText(ex.id)); } catch (e) {}
+        if (!o || o.kind !== '実測_現場' || o.id !== D.id) throw new Error(`同じ名前のファイル（${D.file}）が、ほかのものとしてドライブにあります。上書きしないで止めました`);
+        if (!confirm('ドライブに、この現場のファイルがもうあります。この iPad の入力で上書きしますか？')) { save(); return; }
+        drv.fid = ex.id;
+      }
+    }
+    D.updated = new Date().toISOString(); D.app = '実測アプリ2 版 ' + VER;
+    const r = await gUpload(D.file, drv.folder, JSON.stringify(D, null, 1), 'application/json', drv.fid);
+    drv.fid = r.id; drv.ftime = r.modifiedTime; dirty = false; save();
+    st.textContent = 'ドライブに保存しました ' + tstr(Date.now());
+    toast(`ドライブに保存しました（${drv.path}/${D.file}）`);
+    panel();
+  } catch (e) { save(); toast(e.message + '。iPad の中には残っています'); }
+}
+
+// 試す用（パソコンで、データを読ませる）
+window.__load = data => openData(data, null, true);
+window.__data = () => D;
+showStart(); panel();
+</script>
+</body>
+</html>
