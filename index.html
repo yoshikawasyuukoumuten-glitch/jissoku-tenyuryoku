@@ -91,7 +91,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/02-9';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/02-10';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -354,6 +354,85 @@ function eqMiss(r, e) {
   return m;
 }
 
+// ---------- 階段（2026-12-02。階段は1つの部屋。直階段・かね折れ・折り返し） ----------
+// 部屋の stair = {type:'straight'|'L'|'U', turn:'landing'（踊り場）|'winder'（回り段）, start:'tl'|'tr'|'br'|'bl'（上り始めの角）,
+//   dir:'h'|'v'（はじめに図の横・縦のどちらへ上るか）, n（段数＝蹴上げの数）, tread（踏面）, rise（蹴上げ）, width（幅）, n1（曲がるまでの段数）, fh（測った階高）}
+// 上の階の部屋の stairOf = 下の階の階段の部屋の id（同じ形で「下り」に描く）。
+// 段は部屋の内法の形（四角）の、上り始めの角から描く。曲がるのは部屋の内側の向き。
+const STAIR_T = [['straight', '直階段'], ['L', 'かね折れ（L字）'], ['U', '折り返し（U字）']];
+const STAIR_TURN = [['landing', '踊り場'], ['winder', '回り段']];
+function stairFrame(W, H, start, dir) {   // 上り始めの角 O、上る向き u、幅の向き v（部屋の内側へ）
+  const O = {tl: [0, 0], tr: [W, 0], br: [W, H], bl: [0, H]}[start || 'tl'];
+  const sx = (start === 'tr' || start === 'br') ? -1 : 1, sy = (start === 'bl' || start === 'br') ? -1 : 1;
+  return dir === 'v' ? {O, u: [0, sy], v: [sx, 0]} : {O, u: [sx, 0], v: [0, sy]};
+}
+function stairMiss(st) {
+  const m = [];
+  for (const [k, l] of [['n', '段数'], ['tread', '踏面'], ['rise', '蹴上げ'], ['width', '幅']]) if (!st[k]) m.push(l);
+  if (st.type !== 'straight' && !st.n1) m.push('曲がるまでの段数');
+  return m;
+}
+function stairGeom(W, H, st) {           // 段の線など（部屋の内法の左上が原点）。足りない数字があれば null
+  if (!st || stairMiss(st).length) return null;
+  const {O, u, v} = stairFrame(W, H, st.start, st.dir), t = st.tread, w = st.width, T = st.n - 1;
+  const P = (a, b) => [O[0] + u[0] * a + v[0] * b, O[1] + u[1] * a + v[1] * b];
+  const seg = [], steps = [], out = [];  // seg：外形・踊り場の線、steps：段の線（上る順の番号つき）
+  const ty = st.type, wind = st.turn === 'winder', n1 = st.n1 || 0;
+  let n2 = 0, path = [];
+  if (ty === 'straight') {
+    for (let k = 0; k <= T; k++) steps.push({i: k, a: P(k * t, 0), b: P(k * t, w)});
+    out.push([P(0, 0), P(T * t, 0), P(T * t, w), P(0, w)]);
+    path = [P(t / 2, w / 2), P(T * t, w / 2)];
+  } else {
+    const L1 = n1 * t;
+    for (let k = 0; k <= n1; k++) steps.push({i: k, a: P(k * t, 0), b: P(k * t, w)});
+    const fan = (pv, angs, poly) => {     // 回り段：かなめ pv から、角度ごとの線（四角 poly のふちまで）
+      for (const th of angs) {
+        const d = [Math.cos(th) * -v[0] + Math.sin(th) * u[0], Math.cos(th) * -v[1] + Math.sin(th) * u[1]];
+        let best = null;
+        for (let i = 0; i < poly.length; i++) {
+          const A = poly[i], B = poly[(i + 1) % poly.length], e = [B[0] - A[0], B[1] - A[1]], den = d[0] * e[1] - d[1] * e[0];
+          if (Math.abs(den) < 1e-9) continue;
+          const s1 = ((A[0] - pv[0]) * e[1] - (A[1] - pv[1]) * e[0]) / den, s2 = ((A[0] - pv[0]) * d[1] - (A[1] - pv[1]) * d[0]) / den;
+          if (s1 > 1e-6 && s2 >= -1e-6 && s2 <= 1 + 1e-6 && (!best || s1 < best)) best = s1;
+        }
+        if (best) steps.push({i: -1, a: pv, b: [pv[0] + d[0] * best, pv[1] + d[1] * best], wind: true});
+      }
+    };
+    if (ty === 'L') {
+      n2 = T - n1 - (wind ? 3 : 1);
+      const sq = [P(L1, 0), P(L1 + w, 0), P(L1 + w, w), P(L1, w)];
+      if (wind) fan(P(L1, w), [Math.PI / 6, Math.PI / 3], sq); else seg.push([P(L1, w), P(L1 + w, w)]);
+      for (let k = 0; k <= Math.max(0, n2); k++) steps.push({i: 100 + k, a: P(L1, w + k * t), b: P(L1 + w, w + k * t)});
+      out.push([P(0, 0), P(L1 + w, 0), P(L1 + w, w + n2 * t), P(L1, w + n2 * t), P(L1, w), P(0, w)]);
+      path = [P(t / 2, w / 2), P(L1 + w / 2, w / 2), P(L1 + w / 2, w + n2 * t)];
+    } else {
+      n2 = T - n1 - (wind ? 6 : 1);
+      const sq = [P(L1, 0), P(L1 + w, 0), P(L1 + w, 2 * w), P(L1, 2 * w)];
+      if (wind) fan(P(L1, w), [1, 2, 3, 4, 5].map(k => k * Math.PI / 6), sq); else seg.push([P(L1, 0), P(L1, w)]);
+      seg.push([P(L1 - Math.max(0, n2) * t, w), P(L1, w)]);       // 2つの走りの間の線
+      for (let k = 0; k <= Math.max(0, n2); k++) steps.push({i: 100 + k, a: P(L1 - k * t, w), b: P(L1 - k * t, 2 * w)});
+      out.push([P(0, 0), P(L1 + w, 0), P(L1 + w, 2 * w), P(L1 - n2 * t, 2 * w), P(L1 - n2 * t, w), P(0, w)]);
+      path = [P(t / 2, w / 2), P(L1 + w / 2, w / 2), P(L1 + w / 2, 1.5 * w), P(L1 - n2 * t, 1.5 * w)];
+    }
+  }
+  // 切れ目（下の階の図）：上る順で半分より少し先の段の所
+  const ordered = steps.filter(s => s.i >= 0).sort((a, b) => a.i - b.i), ci = Math.max(1, Math.floor(ordered.length * 0.55));
+  const cut = ordered[ci] || null;
+  const all = out[0].flat ? out[0] : [];
+  const fits = all.every(([x, y]) => x >= -1 && x <= W + 1 && y >= -1 && y <= H + 1);
+  return {steps, seg, out, path, cut, cutIdx: cut ? cut.i : null, n2, fits, start: path[0], end: path[path.length - 1]};
+}
+function stairOf(r) {                    // この部屋の階段（上の階の部屋は、下の階の階段を「下り」で）
+  if (r.stair) return {st: r.stair, down: false};
+  if (r.stairOf) { const s = D.rooms.find(x => x.id === r.stairOf); if (s && s.stair) return {st: s.stair, down: true}; }
+  return null;
+}
+function stairText(st) {
+  const ty = (STAIR_T.find(x => x[0] === st.type) || [, ''])[1], tu = st.type !== 'straight' ? '・' + (st.turn === 'winder' ? '回り段' : '踊り場') : '';
+  return `${ty}${tu}　${st.n || '?'}段　踏面 ${st.tread ? fmt(st.tread) : '?'}・蹴上げ ${st.rise ? fmt(st.rise) : '?'}・幅 ${st.width ? fmt(st.width) : '?'}`;
+}
+
 // ---------- iPad の中に残す ----------
 const LKEY = id => 'jissoku2:site:' + id;
 function save() {
@@ -565,6 +644,7 @@ function rot90(r) {                      // 図を右に90°回す（実物は�
     for (const w of ws) { const c = [w.A[0] + w.d[0] * w.L / 2, w.A[1] + w.d[1] * w.L / 2], dd = Math.hypot(c[0] - m[0], c[1] - m[1]); if (!best || dd < best[0]) best = [dd, w.id]; }
     if (best) o.side = best[1];
   }
+  if (r.stair) { r.stair.start = {tl: 'tr', tr: 'br', br: 'bl', bl: 'tl'}[r.stair.start || 'tl']; r.stair.dir = r.stair.dir === 'v' ? 'h' : 'v'; }   // 階段も一緒に回す
   for (const e of r.eq || []) {            // 設備：壁の物は同じ壁へ、天井の物は位置を回す
     if (isCeil(e)) { if (e.cx != null && e.cy != null) { const off = ceilOff(r), xi = e.cx - off, yi = e.cy - off; [e.cx, e.cy] = [Math.round(H0 - yi + off), Math.round(xi + off)]; } continue; }
     const m = e.side && mids[e.side]; if (!m) continue;
@@ -678,6 +758,7 @@ function drawRoom(p) {
     tx(at(g, g.L / 2, d2 - 32 / V.s), wlab(r, side), fpx(120, 12, 16), '#1565c0', rot, 'font-weight="bold"');
   }
   drawEq(p);
+  drawStair(p);
   // 部屋名・面積・天井高
   const [cx, cy] = polyCentroid(innW(p)), f1 = fpx(220, 13, 26), f2 = fpx(160, 11, 19);
   tx([cx, cy - f1 * 0.9 / V.s], r.name || '部屋名がまだ', f1, r.name ? '#111' : '#d32f2f', 0, 'font-weight="bold"');
@@ -693,6 +774,28 @@ function drawRoom(p) {
   pg([tip, [ac[0] + pr[0] * al * 0.45, ac[1] + pr[1] * al * 0.45], [ac[0] - pr[0] * al * 0.45, ac[1] - pr[1] * al * 0.45]], '#1565c0');
   ln(ac, tail, '#1565c0', 2);
   tx([tip[0] + uu[0] * 12 / V.s, tip[1] + uu[1] * 12 / V.s], '北', 13, '#1565c0', 0, 'font-weight="bold"');
+}
+function drawStair(p) {                  // 階段：段の線・外形・矢印と「上り」（上の階は「下り」）。下の階は切れ目から先を点線に
+  const so = stairOf(p.r); if (!so) return;
+  const S = shapeOf(p.r) || PH, g = stairGeom(S.W, S.H, so.st), c = '#5d4037';
+  const W2 = q => [p.ox + q[0], p.oy + q[1]];
+  if (!g) { tx(W2([S.W / 2, S.H * 0.75]), '階段の数字がまだ', fpx(110, 11, 14), '#d32f2f'); return; }
+  for (const o of g.out) pl([...o, o[0]].map(W2), c, 1.4);
+  for (const [a, b] of g.seg) ln(W2(a), W2(b), c, 1.0);
+  const cutI = so.down ? null : g.cutIdx;
+  const afterCut = st_ => cutI != null && (st_.i > cutI || (st_.i < 0 && cutI <= (so.st.n1 || 0)));
+  for (const st_ of g.steps) ln(W2(st_.a), W2(st_.b), c, 0.9, afterCut(st_) ? 'stroke-dasharray="5 4"' : '');
+  if (!so.down && g.cut) {                // 切れ目の線（ジグザグ）：切れ目の段の少し先を、ななめに
+    const a = g.cut.a, b = g.cut.b, m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], d = [b[0] - a[0], b[1] - a[1]], L = Math.hypot(d[0], d[1]) || 1;
+    const nn = [-d[1] / L * so.st.tread * 0.6, d[0] / L * so.st.tread * 0.6];
+    const z = [[a[0] - nn[0] * 0.2, a[1] - nn[1] * 0.2], [m[0] - nn[0] * 0.5, m[1] - nn[1] * 0.5], [m[0] + nn[0] * 0.5, m[1] + nn[1] * 0.5], [b[0] + nn[0] * 0.2, b[1] + nn[1] * 0.2]];
+    pl(z.map(W2), c, 1.2);
+  }
+  const path = (so.down ? [...g.path].reverse() : g.path).map(W2);
+  pl(path, c, 1.2);
+  const e = path[path.length - 1], f = path[path.length - 2], dd = [e[0] - f[0], e[1] - f[1]], dl = Math.hypot(dd[0], dd[1]) || 1, ux = [dd[0] / dl, dd[1] / dl], al = 14 / V.s;
+  pg([e, [e[0] - ux[0] * al - ux[1] * al * 0.4, e[1] - ux[1] * al + ux[0] * al * 0.4], [e[0] - ux[0] * al + ux[1] * al * 0.4, e[1] - ux[1] * al - ux[0] * al * 0.4]], c);
+  tx([path[0][0], path[0][1]], so.down ? '下り' : '上り', fpx(120, 12, 15), c, 0, 'font-weight="bold"');
 }
 function eqOf(r) {                      // 入力中の設備は、入力中の形で描く
   const ed = sel && sel.t === 'eq' && sel.rid === r.id ? sel.draft : null;
@@ -964,6 +1067,13 @@ function checks(onlyRoom) {               // 測り忘れ・おかしい所
       else if (c && c.level === 1) res.push([go, `${nm}：斜めの壁に少しずれ（${fmt(Math.abs(c.diff))}）があります。短い辺を ${fmt(c.lb)} に合わせました`]); }
     if (!r.ceiling) res.push([go, `${nm}：天井高がまだ`]);
     { const fm = finMiss(r); if (fm.length) res.push([go, `${nm}：仕上げがまだ（${fm.join('・')}）`]); }
+    if (r.stair) {                       // 階段
+      const sm = stairMiss(r.stair), S = shapeOf(r), g = S && stairGeom(S.W, S.H, r.stair);
+      if (sm.length) res.push([go, `${nm}：階段の${sm.join('・')}がまだ`]);
+      else if (g && g.n2 < 0) res.push([go, `${nm}：階段の曲がるまでの段数が多すぎます`]);
+      else if (g && !g.fits) res.push([go, `${nm}：階段が部屋に入りません（数字か、上り始めの角・向きを確かめてください）`]);
+      if (r.stair.fh && r.stair.rise && r.stair.n && Math.abs(r.stair.rise * r.stair.n - r.stair.fh) > 10) res.push([go, `${nm}：階高が、蹴上げ×段数 ${fmt(r.stair.rise * r.stair.n)} と、測った ${fmt(r.stair.fh)} で ${fmt(Math.abs(r.stair.rise * r.stair.n - r.stair.fh))} ちがいます`]);
+    }
     for (const e of r.eq || []) {        // 設備
       const where = isCeil(e) ? '天井' : (e.side && wallIds(r).includes(e.side) ? wname(r, e.side) + 'の壁' : '');
       const m = eqMiss(r, e), g3 = `eq:${r.id}:${e.id}`;
@@ -1107,6 +1217,7 @@ function roomHTML(r) {
     <div class="btns" style="margin-top:4px"><button data-a="addop" data-v="door">＋ 扉</button><button data-a="addop" data-v="window">＋ 窓</button><button data-a="addop" data-v="open">＋ 開口</button></div>
     <div class="list">${ops}</div>
     ${eqListHTML(r)}
+    ${stairHTML(r)}
     ${joinHTML(r)}
     <h3>この部屋の測り忘れ</h3>${chkHTML(checks(r.id))}
     <div class="btns" style="margin-top:24px"><button data-a="r.copy">この部屋をコピーする</button><button class="dan" data-a="r.del">この部屋を消す</button></div>
@@ -1221,6 +1332,42 @@ function joinHTML(r) {                   // 部屋の置き場所（くっつけ
   h += `<div class="btns"><button data-a="r.rot">図を右に90°回す</button>${r.pos ? '<button data-a="r.free">くっつけるのをやめる（横に離す）</button>' : ''}</div>
     <div class="hint">図の上の向きがちがう部屋どうしは、くっつきません。「図を右に90°回す」で向きをそろえます（壁の方角・寄り寸法はそのまま）。</div>`;
   return h;
+}
+function stairIcon(type, start, dir, on) {   // 上り始めの角と向きの絵
+  const smp = {type, turn: 'landing', start, dir, n: 13, tread: 220, rise: 200, width: 800, n1: 6}, g = stairGeom(3000, 3000, smp);
+  const k = 34 / 3000, ox = 6, oy = 3, P2 = q => `${(ox + q[0] * k).toFixed(1)},${(oy + q[1] * k).toFixed(1)}`;
+  let s = `<svg width="46" height="40" viewBox="0 0 46 40"><rect x="${ox}" y="${oy}" width="34" height="34" fill="#fafafa" stroke="#90a4ae" stroke-width="1"/>`;
+  if (g) { for (const o of g.out) s += `<polygon points="${o.map(P2).join(' ')}" fill="#efebe9" stroke="#5d4037" stroke-width="1.2"/>`;
+    s += `<polyline points="${g.path.map(P2).join(' ')}" fill="none" stroke="#5d4037" stroke-width="1.2"/><circle cx="${P2(g.path[0]).split(',')[0]}" cy="${P2(g.path[0]).split(',')[1]}" r="2.2" fill="#d32f2f"/>`; }
+  return `<button data-a="st.sd" data-v="${start}:${dir}" class="${on ? 'on' : ''}" style="flex:0 0 auto;padding:2px 4px;min-height:44px">${s}</svg></button>`;
+}
+function stairInfo(r) {
+  const st = r.stair; if (!st) return '';
+  const S = shapeOf(r), g = S && stairGeom(S.W, S.H, st), out = [];
+  if (st.rise && st.n) out.push(`階高（蹴上げ×段数）${fmt(st.rise * st.n)}` + (st.fh ? `・測った階高 ${fmt(st.fh)}（${fmt(Math.abs(st.rise * st.n - st.fh))} ちがい）` : ''));
+  if (g && g.n2 < 0) out.push('<span style="color:#d32f2f">曲がるまでの段数が多すぎます</span>');
+  else if (g && !g.fits) out.push('<span style="color:#d32f2f">階段が部屋に入りません。数字か、上り始めの角・向きを確かめてください</span>');
+  if (g && st.type !== 'straight') out.push(`曲がったあとの段数 ${g.n2 + 1}（踏面の数 ${g.n2}）`);
+  return out.join('<br>');
+}
+function stairHTML(r) {                  // 部屋の欄の「階段」
+  if (r.stairOf) {
+    const s0 = D.rooms.find(x => x.id === r.stairOf);
+    return `<h3>階段</h3><div class="hint">下の階の「${esc(s0 ? s0.name || '階段' : '?')}」の階段を、「下り」で描いています（形と数字は、下の階の部屋で直します）。</div>
+      <div class="btns"><button data-a="st.unlink" style="font-size:15px;min-height:42px">下の階の階段を描くのをやめる</button></div>`;
+  }
+  if (!r.stair) return `<h3>階段</h3><div class="btns" style="margin-top:4px"><button data-a="st.add" style="font-size:15px;min-height:42px">＋ この部屋に階段を入れる</button></div>`;
+  const st = r.stair, f = (k, l, miss = true) => `<div class="fld"><label>${l}</label><div class="row">${inp('st.' + k, st[k], '', miss && !st[k])}<span class="unit">${k === 'n' || k === 'n1' ? '段' : 'mm'}</span></div></div>`;
+  const icons = ['tl', 'tr', 'br', 'bl'].flatMap(c => ['h', 'v'].map(d => stairIcon(st.type, c, d, (st.start || 'tl') === c && (st.dir || 'h') === d))).join('');
+  return `<h3>階段</h3>
+    <div class="fld"><label>形</label>${seg('st.type', STAIR_T, st.type)}</div>
+    ${st.type !== 'straight' ? `<div class="fld"><label>曲がる所</label>${seg('st.turn', STAIR_TURN, st.turn || 'landing')}</div>` : ''}
+    <div class="fld"><label>上り始めの角と向き（赤い丸が上り始め）</label><div class="seg">${icons}</div></div>
+    ${f('n', '段数（蹴上げの数。下の床から上の床まで何回上がるか）')}${f('tread', '踏面（足を乗せる奥行き）')}${f('rise', '蹴上げ（1段の高さ）')}${f('width', '幅')}
+    ${st.type !== 'straight' ? f('n1', '曲がるまでの段数（上り始めから、曲がる所の手前まで）') : ''}
+    ${f('fh', '測った階高（下の床から上の床まで。無くてもよい）', false)}
+    <div class="hint" id="st_info">${stairInfo(r)}</div>
+    <div class="btns"><button data-a="st.up" style="font-size:15px;min-height:42px">この階段を${r.floor + 1}階にも出す</button><button class="dan" data-a="st.del" style="font-size:15px;min-height:42px">階段を消す</button></div>`;
 }
 function eqListHTML(r) {                 // 部屋の欄の「設備」
   const es = r.eq || [];
@@ -1363,6 +1510,20 @@ $('#side').addEventListener('click', e => {
   else if (a === 'r.del') { if (!confirm(`「${r.name || '部屋'}」を消しますか？（「元に戻す」で戻せます）`)) return; change(() => D.rooms = D.rooms.filter(x => x !== r)); sel = null; fit(); }
   else if (a === 'addop') sel = {t: 'op', rid: r.id, draft: newOp(v), isNew: true};
   else if (a === 'addeq') sel = {t: 'eq', rid: r.id, draft: newEq(v), isNew: true};
+  else if (a === 'st.add') change(() => r.stair = {type: 'straight', turn: 'landing', start: 'bl', dir: 'v'});
+  else if (a === 'st.del') { if (!confirm('この部屋の階段を消しますか？（「元に戻す」で戻せます）')) return; change(() => delete r.stair); }
+  else if (a === 'st.type' || a === 'st.turn') change(() => r.stair[a.slice(3)] = v);
+  else if (a === 'st.sd') { const [c, d] = v.split(':'); change(() => { r.stair.start = c; r.stair.dir = d; }); }
+  else if (a === 'st.unlink') change(() => delete r.stairOf);
+  else if (a === 'st.up') {                // 上の階の同じ所に、階段の部屋を作る（「下り」で描く）
+    if (r.floor >= 3) { toast('3階より上は作れません'); return; }
+    const ex = D.rooms.find(x => x.stairOf === r.id); if (ex) { toast(`${ex.floor}階にもう作ってあります（「${ex.name}」）`); return; }
+    const nr = {id: uid(), floor: r.floor + 1, dim: r.dim, name: '階段', top: r.top, ceiling: null, openings: [], stairOf: r.id};
+    for (const k of ['shape', 'x', 'y', 'nx', 'ny', 'corner', 'la', 'lb', 'dp', 'sl', 'slant', 'lng']) if (r[k] != null) nr[k] = r[k];
+    change(() => { if (!r.pos) freezeFloor(r.floor); nr.pos = {...r.pos}; D.rooms.push(nr); });
+    floor = nr.floor; sel = {t: 'room', id: nr.id}; fit();
+    toast(`${nr.floor}階の同じ所に「階段」を作りました（下りで描きます）`);
+  }
   else if (a === 'w.eq') { const d = newEq(v, sel.side); eqApprox(r, sel.side, sel.s, d); sel = {t: 'eq', rid: r.id, draft: d, isNew: true}; }
   else if (a === 'eq') sel = {t: 'eq', rid: r.id, draft: clone((r.eq || []).find(e => e.id === v)), isNew: false};
   else if (a === 'e.type' || a === 'e.side' || a === 'e.from') sel.draft[a.slice(2)] = v;
@@ -1416,6 +1577,10 @@ $('#side').addEventListener('focusin', e => { if (e.target.dataset.k) snap = JSO
 $('#side').addEventListener('input', e => {
   const k = e.target.dataset.k; if (!k) return;
   const val = e.target.value;
+  if (k.startsWith('st.')) {               // 階段の数字
+    const r2 = room(sel.id); r2.stair[k.slice(3)] = num(val); e.target.classList.toggle('miss', k !== 'st.fh' && !num(val));
+    if ($('#st_info')) $('#st_info').innerHTML = stairInfo(r2); draw(); return;
+  }
   if (k.startsWith('e.')) {                // 設備の数字（高さは 0 も入る）
     const f = k.slice(2); sel.draft[f] = val.trim() === '0' && f === 'h' ? 0 : num(val);
     if (f === 'dist' || f === 'cx' || f === 'cy') sel.draft.approx = false;
