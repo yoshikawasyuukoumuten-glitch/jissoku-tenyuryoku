@@ -91,7 +91,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/02-5';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/02-6';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -133,7 +133,8 @@ const needPull = o => (o.cat === 'door' && (o.type === '片引き戸' || o.type 
 // 部屋 = {id, floor:1〜3, name, top:'北'（図の上の向き）, x, y（内のり mm）, ceiling, openings:[扉・窓・開口]}
 // 扉・窓・開口 = {id, cat:'door'|'window'|'open', type, side:'t'|'r'|'b'|'l', from:'left'|'right', dist（角から近い端まで）,
 //   approx（触った所のだいたいの数字のまま）, w, h, sill（床から下端まで）, hinge, swing:'in'|'out', pull, frame:true|false,
-//   full:true（開口だけ。壁いっぱい＝両側の角まで。このときは w・dist・from を持たない）}
+//   full:true（開口だけ。壁いっぱい＝両側の角まで。このときは w・dist・from を持たない）,
+//   center:true（壁の真ん中に付ける。このときは dist・from を持たない）}
 // 部屋の pos = {x, y}：その階の図の中の、内のりの左上の角（mm）。動かした（くっつけた）部屋だけ持つ。無い部屋は横に並べる。
 // 寄り寸法の左右は「部屋の中に立って、その壁を見たとき」。
 let D = null, floor = 1, sel = null, hist = [], dirty = false, drv = null, V = {x: 0, y: 0, s: 0.1}, PL = [];
@@ -152,6 +153,7 @@ const DIMS = [['shin', '通り芯の間隔（芯々）'], ['in', '壁の内法']
 function span(r, o) {                    // 壁の「左の角」（内側の面）から測った、開口の始まり s0 と終わり s1
   const L = wlen(r, o.side);
   if (o.full) return o.side && L ? {s0: 0, s1: L, L} : null;      // 壁いっぱい（両側の角まで）
+  if (o.center) return o.side && o.w && L ? {s0: (L - o.w) / 2, s1: (L + o.w) / 2, L} : null;   // 壁の真ん中（センター）に付ける
   if (!o.side || !o.w || !o.dist) return null;
   const d = o.dist - dOff(r);
   if (o.from === 'right') { if (!L) return null; const s1 = L - d; return {s0: s1 - o.w, s1, L}; }
@@ -639,7 +641,7 @@ function onTap(wx, wy) {
   if (sel && sel.t === 'op') {           // 入力中：その部屋の壁を触ると、壁と位置が入る（ほかの窓などの上でも）
     const h = hit([wx, wy], true, sel.rid);
     if (h && h.p.r.id === sel.rid && h.k === 'wall') {
-      { sel.draft.side = h.side; if (!sel.draft.dist || sel.draft.approx) approxPos(h.p.r, h.side, h.s, sel.draft); }
+      { sel.draft.side = h.side; if (!sel.draft.center && (!sel.draft.dist || sel.draft.approx)) approxPos(h.p.r, h.side, h.s, sel.draft); }
       panel(); draw();
     } else toast('入力中です。「決める」か「やめる」を押してください');
     return;
@@ -665,14 +667,14 @@ function checks(onlyRoom) {               // 測り忘れ・おかしい所
     if (!r.ceiling) res.push([go, `${nm}：天井高がまだ`]);
     for (const o of r.openings) {
       const on = `${nm} ${wname(r, o.side)}の${CAT[o.cat]}`, g2 = `op:${r.id}:${o.id}`, miss = [];
-      if (!o.w && !o.full) miss.push('W'); if (!o.h) miss.push('H'); if (!o.dist && !o.full) miss.push('寄り寸法');
+      if (!o.w && !o.full) miss.push('W'); if (!o.h) miss.push('H'); if (!o.dist && !o.full && !o.center) miss.push('寄り寸法');
       if (needSill(o) && !o.sill) miss.push('床から窓の下まで');
       if (needHinge(o) && !o.hinge) miss.push('ちょうつがいの左右');
       if (needSwing(o) && !o.swing) miss.push('内開き・外開き');
       if (needPull(o) && !o.pull) miss.push('開く向き');
       if (o.cat === 'open' && o.frame == null) miss.push('枠のあり・なし');
       if (miss.length) res.push([g2, `${on}：${miss.join('・')}がまだ`]);
-      if (o.approx && !o.full) res.push([g2, `${on}：寄り寸法がだいたいのまま`]);
+      if (o.approx && !o.full && !o.center) res.push([g2, `${on}：寄り寸法がだいたいのまま`]);
       const sp = span(r, o), L = wlen(r, o.side);
       if (sp && L && (sp.s0 < 0 || sp.s1 > L)) res.push([g2, `${on}：壁の長さ（${fmt(L)}）をこえています`]);
       if (sp) for (const o2 of r.openings) {
@@ -773,7 +775,7 @@ function roomHTML(r) {
   for (const side of [...SIDES].sort((a, b) => DIRS.indexOf(wname(r, a)) - DIRS.indexOf(wname(r, b)))) {   // 北・東・南・西の順
     const os = r.openings.filter(o => o.side === side);
     ops += `<div class="w">${wname(r, side)}の壁　${wlenE(r, side) ? fmt(wlenE(r, side)) + (isShin(r) ? '（芯々）' : '') : '—'}</div>` +
-      (os.map(o => `<button data-a="op" data-v="${o.id}">${CAT[o.cat]}　${esc(opText(o))}　${o.dist ? `${o.from === 'right' ? '右' : '左'}から${fmt(o.dist)}${o.approx ? '（だいたい）' : ''}` : ''}</button>`).join('') || '');
+      (os.map(o => `<button data-a="op" data-v="${o.id}">${CAT[o.cat]}　${esc(opText(o))}　${o.center ? '壁の真ん中' : o.dist ? `${o.from === 'right' ? '右' : '左'}から${fmt(o.dist)}${o.approx ? '（だいたい）' : ''}` : ''}</button>`).join('') || '');
   }
   return `<button data-a="home" style="font-size:15px;min-height:40px">← 現場に戻る</button>
     <h2>部屋　${esc(r.name || '')}</h2>
@@ -794,7 +796,8 @@ function roomHTML(r) {
     <div class="list">${ops}</div>
     ${joinHTML(r)}
     <h3>この部屋の測り忘れ</h3>${chkHTML(checks(r.id))}
-    <div class="btns" style="margin-top:24px"><button class="dan" data-a="r.del">この部屋を消す</button></div>`;
+    <div class="btns" style="margin-top:24px"><button data-a="r.copy">この部屋をコピーする</button><button class="dan" data-a="r.del">この部屋を消す</button></div>
+    <div class="hint">コピーは、大きさ・向き・天井高・扉・窓・開口まで同じ部屋を、横に足します。名前は番号つき（洋室 → 洋室2）。指で動かしてくっつけます。</div>`;
 }
 const jsign = {};                        // ずれが 0 の時に、どちらへずらすか（押したボタン）を覚えておく
 function joinHTML(r) {                   // 部屋の置き場所（くっつける）
@@ -838,9 +841,11 @@ function opHTML() {
       ${d.full ? `<div class="hint">幅は、壁の内法${d.side && wlen(r, d.side) ? ` ${fmt(wlen(r, d.side))}` : ''}（自動）。寄り寸法は要りません。</div>` : ''}</div>` : ''}
     ${d.full ? '' : `<div class="fld"><label>W（幅）${needSill(d) ? '　内のり' : ''}</label><div class="row">${inp('d.w', d.w, '', !d.w)}<span class="unit">mm</span></div></div>`}
     <div class="fld"><label>H（高さ）</label><div class="row">${inp('d.h', d.h, '', !d.h)}<span class="unit">mm</span></div></div>
-    ${d.full ? '' : `<div class="fld"><label>寄り寸法（部屋の中からこの壁を見て、${isShin(r) ? '通り芯（壁の真ん中）' : '角'}から${CAT[c]}の近い方の端まで）</label>
+    ${d.full ? '' : `<div class="fld"><label>付ける位置</label>${seg('d.center', [['false', '寄り寸法で入れる'], ['true', '壁の真ん中（センター）に付ける']], d.center ? 'true' : 'false')}
+      ${d.center ? `<div class="hint">壁の真ん中に付けます。寄り寸法は自動${(() => { const sp = span(r, d); return sp ? `（左右とも ${fmt(sp.s0 + dOff(r))}${isShin(r) ? '、通り芯から' : '、角から'}）` : '（W を入れると出ます）'; })()}。</div>` : ''}</div>
+      ${d.center ? '' : `<div class="fld"><label>寄り寸法（部屋の中からこの壁を見て、${isShin(r) ? '通り芯（壁の真ん中）' : '角'}から${CAT[c]}の近い方の端まで）</label>
       ${seg('d.from', isShin(r) ? [['left', '左の通り芯から'], ['right', '右の通り芯から']] : [['left', '左の角から'], ['right', '右の角から']], d.from)}
-      <div class="row" style="margin-top:8px">${inp('d.dist', d.dist, '', !d.dist || d.approx)}<span class="unit">mm</span><span class="unit" id="d_approx" style="color:#d32f2f">${d.approx ? 'だいたいの数字です' : ''}</span></div></div>`}
+      <div class="row" style="margin-top:8px">${inp('d.dist', d.dist, '', !d.dist || d.approx)}<span class="unit">mm</span><span class="unit" id="d_approx" style="color:#d32f2f">${d.approx ? 'だいたいの数字です' : ''}</span></div></div>`}`}
     ${needSill(d) ? `<div class="fld"><label>床から窓の下までの高さ</label><div class="row">${inp('d.sill', d.sill, '', !d.sill)}<span class="unit">mm</span></div></div>` : ''}
     ${c === 'open' ? `<div class="fld"><label>床から開口の下までの高さ（腰がある開口だけ。床までの開口は空のまま）</label><div class="row">${inp('d.sill', d.sill)}<span class="unit">mm</span></div></div>
       <div class="fld"><label>枠（入口枠・額縁）</label>${seg('d.frame', [['true', 'あり'], ['false', 'なし']], d.frame, d.frame == null)}</div>` : ''}
@@ -859,7 +864,8 @@ function newOp(cat, side) {
 }
 function cleanOp(d) {
   const o = clone(d);
-  if (o.cat === 'open' && o.full) { delete o.w; delete o.dist; delete o.from; delete o.approx; } else delete o.full;
+  if (o.cat === 'open' && o.full) { delete o.w; delete o.dist; delete o.from; delete o.approx; delete o.center; } else delete o.full;
+  if (o.center) { delete o.dist; delete o.from; delete o.approx; } else delete o.center;
   if (!needHinge(o)) delete o.hinge; if (!needSwing(o)) delete o.swing; if (!needPull(o)) delete o.pull;
   if (o.cat !== 'open') delete o.frame; if (o.cat === 'door' || isGenkan(o)) delete o.sill;
   if (!o.approx) delete o.approx;
@@ -879,6 +885,15 @@ $('#side').addEventListener('click', e => {
   }
   else if (a === 'r.floor') { change(() => { if (r.floor !== +v) delete r.pos; r.floor = +v; }); floor = +v; fit(); }
   else if (a === 'snap') localStorage.setItem(SNAPK, v);
+  else if (a === 'r.copy') {               // 同じ部屋をコピー（扉・窓も。名前は番号を足す。置き場所は横に並べる）
+    const nr = clone(r); nr.id = uid(); delete nr.pos;
+    nr.openings = nr.openings.map(o => ({...o, id: uid()}));
+    const names = D.rooms.map(x => x.name), m = (r.name || '部屋').match(/^(.*?)(\d*)$/);
+    let k = m[2] ? +m[2] + 1 : 2; while (names.includes(m[1] + k)) k++;
+    nr.name = m[1] + k;
+    change(() => D.rooms.push(nr)); sel = {t: 'room', id: nr.id}; fit();
+    toast(`「${nr.name}」を作りました。指で動かして、くっつけてください`);
+  }
   else if (a === 'r.rot') { change(() => rot90(r)); toast(`図を回しました。図の上は ${r.top} です`); }
   else if (a === 'r.free') { change(() => delete r.pos); fit(); }
   else if (a === 'j.dir') {
@@ -894,7 +909,7 @@ $('#side').addEventListener('click', e => {
   else if (a === 'w.add') { const d = newOp(v, sel.side); approxPos(r, sel.side, sel.s, d); sel = {t: 'op', rid: r.id, draft: d, isNew: true}; }
   else if (a === 'op') sel = {t: 'op', rid: r.id, draft: clone(r.openings.find(o => o.id === v)), isNew: false};
   else if (a.startsWith('d.') && a !== 'd.ok' && a !== 'd.cancel' && a !== 'd.del') {
-    const k = a.slice(2); sel.draft[k] = (k === 'frame' || k === 'full') ? v === 'true' : v;
+    const k = a.slice(2); sel.draft[k] = (k === 'frame' || k === 'full' || k === 'center') ? v === 'true' : v;
   }
   else if (a === 'd.ok') {
     const d = sel.draft;
@@ -926,6 +941,7 @@ $('#side').addEventListener('input', e => {
   if (k.startsWith('d.')) {
     const f = k.slice(2); sel.draft[f] = num(val);
     if (f === 'dist') { sel.draft.approx = false; $('#d_approx').textContent = ''; }
+    if (f === 'w' && sel.draft.center) { const sp = span(room(sel.rid), sel.draft); document.querySelectorAll('#side .hint').forEach(el => { if (el.textContent.startsWith('壁の真ん中に付けます')) el.textContent = `壁の真ん中に付けます。寄り寸法は自動${sp ? `（左右とも ${fmt(sp.s0 + dOff(room(sel.rid)))}${isShin(room(sel.rid)) ? '、通り芯から' : '、角から'}）` : '（W を入れると出ます）'}。`; }); }
     e.target.classList.toggle('miss', f !== 'sill' || needSill(sel.draft) ? !sel.draft[f] : false);
     $('#d_warn').textContent = opWarn(); draw(); return;
   }
