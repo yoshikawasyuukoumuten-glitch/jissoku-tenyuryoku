@@ -91,7 +91,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/02-1';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/02-2';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -130,7 +130,9 @@ const needPull = o => o.cat === 'door' && (o.type === '片引き戸' || o.type =
 // D = {kind:'実測_現場', ver:1, id, site, created, updated, app, file, settings:{pillar, wall_t, module}, rooms:[部屋]}
 // 部屋 = {id, floor:1〜3, name, top:'北'（図の上の向き）, x, y（内のり mm）, ceiling, openings:[扉・窓・開口]}
 // 扉・窓・開口 = {id, cat:'door'|'window'|'open', type, side:'t'|'r'|'b'|'l', from:'left'|'right', dist（角から近い端まで）,
-//   approx（触った所のだいたいの数字のまま）, w, h, sill（床から下端まで）, hinge, swing:'in'|'out', pull, frame:true|false}
+//   approx（触った所のだいたいの数字のまま）, w, h, sill（床から下端まで）, hinge, swing:'in'|'out', pull, frame:true|false,
+//   full:true（開口だけ。壁いっぱい＝両側の角まで。このときは w・dist・from を持たない）}
+// 部屋の pos = {x, y}：その階の図の中の、内のりの左上の角（mm）。動かした（くっつけた）部屋だけ持つ。無い部屋は横に並べる。
 // 寄り寸法の左右は「部屋の中に立って、その壁を見たとき」。
 let D = null, floor = 1, sel = null, hist = [], dirty = false, drv = null, V = {x: 0, y: 0, s: 0.1}, PL = [];
 const room = id => D.rooms.find(r => r.id === id);
@@ -139,6 +141,7 @@ const wname = (r, side) => DIRS[(DIRS.indexOf(r.top) + SIDES.indexOf(side)) % 4]
 const wlen = (r, side) => (side === 't' || side === 'b') ? r.x : r.y;
 function span(r, o) {                    // 壁の「左の角」から測った、開口の始まり s0 と終わり s1
   const L = wlen(r, o.side);
+  if (o.full) return o.side && L ? {s0: 0, s1: L, L} : null;      // 壁いっぱい（両側の角まで）
   if (!o.side || !o.w || !o.dist) return null;
   if (o.from === 'right') { if (!L) return null; const s1 = L - o.dist; return {s0: s1 - o.w, s1, L}; }
   return {s0: o.dist, s1: o.dist + o.w, L};
@@ -148,7 +151,7 @@ const areaS = t => t == null ? '' : (t / 10).toFixed(1) + '㎡';
 
 function opText(o) {
   let s = SHORT[o.type] || o.type || CAT[o.cat];
-  s += ` ${o.w ? fmt(o.w) : 'W?'}×${o.h ? fmt(o.h) : 'H?'}`;
+  s += ` ${o.full ? '壁いっぱい' : o.w ? fmt(o.w) : 'W?'}×${o.h ? fmt(o.h) : 'H?'}`;
   if (o.cat === 'window') s += ` 床から${o.sill ? fmt(o.sill) : '?'}`;
   if (o.cat === 'open' && o.sill) s += ` 床から${fmt(o.sill)}`;
   return s;
@@ -255,15 +258,76 @@ $('#file').onchange = async e => {
   catch (e2) { toast('読めないファイルでした'); }
 };
 
-// ---------- 平面図の並べ方（1段目：くっつけずに、階ごとに横に並べる） ----------
+// ---------- 平面図の並べ方（動かした部屋は pos の所。動かしていない部屋は、その右に横に並べる） ----------
 function placed(fl) {
-  const t = T(), out = []; let x = 0;
-  for (const r of D.rooms.filter(r => r.floor === fl)) {
+  const t = T(), out = [], rs = D.rooms.filter(r => r.floor === fl);
+  let mx = -Infinity;
+  for (const r of rs) if (r.pos) mx = Math.max(mx, r.pos.x + (r.x || 3000) + t);
+  let x = mx === -Infinity ? 0 : mx + t + 4000;
+  for (const r of rs) {
     const ph = !(r.x && r.y), X = r.x || 3000, Y = r.y || 3000;
+    if (r.pos) { out.push({r, ox: r.pos.x, oy: r.pos.y, X, Y, ph}); continue; }
     out.push({r, ox: x, oy: 0, X, Y, ph});
     x += X + 2 * t + 4000;            // 寸法が隣の部屋とぶつからないように、間を空ける
   }
   return out;
+}
+function freezeFloor(fl) {               // 動かし始めたら、その階の部屋を全部、今の所に止める（ほかの部屋がずれないように）
+  for (const p of placed(fl)) p.r.pos = {x: Math.round(p.ox), y: Math.round(p.oy)};
+}
+function joinsOf(pl) {                   // くっついている壁：部屋 p の壁 s の外側の面が、部屋 q の壁 s2 の内側の面と重なる
+  const t = T(), m = {_bad: []};
+  for (const p of pl) m[p.r.id] = {t: [], r: [], b: [], l: []};
+  for (const p of pl) for (const q of pl) {
+    if (p === q) continue;
+    const bad = p.r.top !== q.r.top;      // 図の上の向きがちがう部屋どうしは、くっつけない（測り忘れの所で知らせる）
+    for (const s of SIDES) {
+      const g = geo(p, s);
+      for (const s2 of SIDES) {
+        const g2 = geo(q, s2);
+        if (g.n[0] * g2.n[0] + g.n[1] * g2.n[1] > -0.5) continue;
+        const [sa, na] = local(g, at(g2, 0, 0)), [sb, nb] = local(g, at(g2, g2.L, 0));
+        if (Math.abs(na + t) > 1 || Math.abs(nb + t) > 1) continue;
+        const a = Math.max(0, Math.min(sa, sb)), b = Math.min(g.L, Math.max(sa, sb));
+        if (b - a <= 1) continue;
+        if (bad) { if (!m._bad.some(x => x[0] === q && x[1] === p)) m._bad.push([p, q]); continue; }
+        m[p.r.id][s].push({q, qs: s2, a, b});
+      }
+    }
+  }
+  return m;
+}
+const SNAPK = 'jissoku2:snap';
+const snapSteps = () => D.settings.module === 1000 ? [1000, 500, 250, 0] : [910, 455, 303, 0];
+const snapIdx = () => { const v = +localStorage.getItem(SNAPK); return v >= 0 && v <= 3 && localStorage.getItem(SNAPK) != null ? v : 1; };
+function snapPos(p, cx, cy) {            // 動かしている部屋を、近くの部屋の壁に吸い付ける（間に壁厚）
+  const t = T(), tol = 30 / V.s, X = p.X, Y = p.Y, st = snapSteps()[snapIdx()];
+  let best = null;
+  for (const q of PL) {
+    if (q.r.id === p.r.id) continue;
+    const cand = [];
+    if (cy < q.oy + q.Y + tol && cy + Y > q.oy - tol) cand.push({ax: 'x', v: q.ox + q.X + t}, {ax: 'x', v: q.ox - t - X});
+    if (cx < q.ox + q.X + tol && cx + X > q.ox - tol) cand.push({ax: 'y', v: q.oy + q.Y + t}, {ax: 'y', v: q.oy - t - Y});
+    for (const c of cand) { const d = Math.abs((c.ax === 'x' ? cx : cy) - c.v); if (d < tol && (!best || d < best.d)) best = {...c, d, q}; }
+  }
+  if (!best) return {x: Math.round(cx), y: Math.round(cy)};
+  const q = best.q;
+  if (q.r.top !== p.r.top) return {x: Math.round(cx), y: Math.round(cy), bad: q};
+  // 壁にそった向き：端どうしをそろえる。または目盛り（910・455・303 など）ごとに止める
+  const along = (cur, q0, qL, mL) => {
+    const cs = [q0, q0 + qL - mL];
+    if (st) { const k = Math.round((cur - q0) / st); for (const kk of [k - 1, k, k + 1]) cs.push(q0 + kk * st); }
+    let bv = null; for (const c of cs) if (Math.abs(c - cur) < tol && (bv == null || Math.abs(c - cur) < Math.abs(bv - cur))) bv = c;
+    return Math.round(bv == null ? cur : bv);
+  };
+  if (best.ax === 'x') return {x: Math.round(best.v), y: along(cy, q.oy, q.Y, Y), q};
+  return {x: along(cx, q.ox, q.X, X), y: Math.round(best.v), q};
+}
+function rot90(r) {                      // 図を右に90°回す（実物は同じ。壁の方角・寄り寸法の左右はそのまま）
+  const map = {l: 't', t: 'r', r: 'b', b: 'l'}, nt = wname(r, 'l');
+  if (r.pos) { const X = r.x || 3000, Y = r.y || 3000; r.pos = {x: Math.round(r.pos.x + (X - Y) / 2), y: Math.round(r.pos.y + (Y - X) / 2)}; }
+  [r.x, r.y] = [r.y, r.x]; r.top = nt;
+  for (const o of r.openings) if (o.side) o.side = map[o.side];
 }
 function geo(p, side) {                  // 壁の左の角 A、向き d（左→右）、部屋の内側への向き n、長さ L
   const {ox, oy, X, Y} = p;
@@ -290,37 +354,45 @@ function draw() {
   const fl = $('#floors');
   if (!D) { svg.innerHTML = ''; fl.innerHTML = ''; return; }
   fl.innerHTML = [1, 2, 3].map(f => { const n = D.rooms.filter(r => r.floor === f).length; return `<button data-f="${f}" class="${f === floor ? 'on' : ''}">${f}階${n ? `（${n}）` : ''}</button>`; }).join('');
-  out = []; PL = placed(floor);
+  out = []; PL = placed(floor); JN = joinsOf(PL);
   if (!PL.length) out.push(`<text x="50%" y="50%" text-anchor="middle" font-size="18" fill="#90a4ae">${floor}階には、まだ部屋がありません。右の「部屋を足す」から</text>`);
+  const t = T(), segs = [];
+  for (const p of PL) for (const {o} of opsOf(p.r)) {
+    if (!o.side) continue;
+    const sp = span({x: p.X, y: p.Y}, o); if (!sp) continue;
+    const g = geo(p, o.side), s0 = Math.max(0, sp.s0), s1 = Math.min(g.L, sp.s1);
+    if (s1 > s0) segs.push({p, g, s0, s1});
+  }
+  // 壁：①太い線で全部の壁のふちを描き、②その上を壁の色でぬる → くっついた壁は1枚の壁に見え、外のふちだけ線が残る
+  for (const p of PL) if (isSelRoom(p.r)) pg([[p.ox, p.oy], [p.ox + p.X, p.oy], [p.ox + p.X, p.oy + p.Y], [p.ox, p.oy + p.Y]], '#fff8e1');
+  for (const p of PL) out.push(`<path d="${ring(p)}" fill="none" stroke="${p.ph ? '#90a4ae' : '#111'}" stroke-width="3.2" stroke-linejoin="miter" ${p.ph ? 'stroke-dasharray="6 4"' : ''}/>`);
+  for (const p of PL) out.push(`<path d="${ring(p)}" fill="${p.ph ? '#eceff1' : '#cfd8dc'}" fill-rule="evenodd"/>`);
+  // ③扉・窓・開口の所は壁を抜いて、両はしに線
+  for (const z of segs) pg([at(z.g, z.s0, 2 / V.s), at(z.g, z.s1, 2 / V.s), at(z.g, z.s1, -t - 2 / V.s), at(z.g, z.s0, -t - 2 / V.s)], '#fff');
+  for (const z of segs) { const c = z.p.ph ? '#90a4ae' : '#111'; ln(at(z.g, z.s0, 0), at(z.g, z.s0, -t), c, 1.1); ln(at(z.g, z.s1, 0), at(z.g, z.s1, -t), c, 1.1); }
   for (const p of PL) drawRoom(p);
   svg.innerHTML = out.join('');
 }
-function drawRoom(p) {
-  const r = p.r, t = T(), ed = sel && sel.t === 'op' && sel.rid === r.id ? sel.draft : null;
+let JN = {};
+const isSelRoom = r => !!sel && (sel.rid === r.id || (sel.t === 'room' && sel.id === r.id));
+function ring(p) {
+  const t = T(), o0 = [p.ox - t, p.oy - t], o1 = [p.ox + p.X + t, p.oy + p.Y + t];
+  return `M${P(o0)} L${P([o1[0], o0[1]])} L${P(o1)} L${P([o0[0], o1[1]])} Z M${P([p.ox, p.oy])} L${P([p.ox + p.X, p.oy])} L${P([p.ox + p.X, p.oy + p.Y])} L${P([p.ox, p.oy + p.Y])} Z`.replace(/,/g, ' ');
+}
+function opsOf(r) {                      // 入力中の扉・窓は、入力中の形で描く
+  const ed = sel && sel.t === 'op' && sel.rid === r.id ? sel.draft : null;
   const ops = r.openings.filter(o => !ed || o.id !== ed.id).map(o => ({o, ed: false}));
   if (ed) ops.push({o: ed, ed: true});
-  const rr = {x: p.ph ? (r.x || null) : r.x, y: p.ph ? (r.y || null) : r.y, top: r.top};
-  const rsel = sel && sel.rid === r.id || sel && sel.t === 'room' && sel.id === r.id;
-  const wc = p.ph ? '#90a4ae' : '#111';
-  // 壁（内のりの外に壁厚）
-  const o0 = [p.ox - t, p.oy - t], o1 = [p.ox + p.X + t, p.oy + p.Y + t];
-  const ring = `M${P(o0)} L${P([o1[0], o0[1]])} L${P(o1)} L${P([o0[0], o1[1]])} Z M${P([p.ox, p.oy])} L${P([p.ox + p.X, p.oy])} L${P([p.ox + p.X, p.oy + p.Y])} L${P([p.ox, p.oy + p.Y])} Z`;
-  out.push(`<path d="${ring.replace(/,/g, ' ')}" fill="${p.ph ? '#eceff1' : '#cfd8dc'}" fill-rule="evenodd"/>`);
-  if (rsel) pg([[p.ox, p.oy], [p.ox + p.X, p.oy], [p.ox + p.X, p.oy + p.Y], [p.ox, p.oy + p.Y]], '#fff8e1');
-  const gapsBy = {};
+  return ops;
+}
+const OPP = {t: 'b', b: 't', l: 'r', r: 'l'};
+function drawRoom(p) {
+  const r = p.r, t = T(), ops = opsOf(r), jn = JN[r.id] || {t: [], r: [], b: [], l: []};
+  // くっついた壁は、寸法と壁の名前を部屋の内側に描く。そのぶん扉・窓の名前を内側へずらす
+  const rows = {};
   for (const side of SIDES) {
-    const g = geo(p, side);
-    gapsBy[side] = ops.filter(x => x.o.side === side).map(x => ({x, sp: span({x: p.X, y: p.Y}, x.o)})).filter(z => z.sp)
-      .map(z => [Math.max(0, z.sp.s0), Math.min(g.L, z.sp.s1)]).filter(([a, b]) => b > a).sort((a, b) => a[0] - b[0]);
-    for (const [a, b] of gapsBy[side]) pg([at(g, a, 1), at(g, b, 1), at(g, b, -t - 1), at(g, a, -t - 1)], '#fff');
-  }
-  for (const side of SIDES) {
-    const g = geo(p, side), gaps = gapsBy[side];
-    const pieces = (a0, b0) => { const res = []; let c = a0; for (const [a, b] of gaps) { if (a > c) res.push([c, a]); c = Math.max(c, b); } if (b0 > c) res.push([c, b0]); return res; };
-    const dash = p.ph ? 'stroke-dasharray="6 4"' : '';
-    pieces(0, g.L).forEach(([a, b]) => ln(at(g, a, 0), at(g, b, 0), wc, 1.6, dash));
-    pieces(-t, g.L + t).forEach(([a, b]) => ln(at(g, a, -t), at(g, b, -t), wc, 1.6, dash));
-    gaps.forEach(([a, b]) => { ln(at(g, a, 0), at(g, a, -t), wc, 1.1); ln(at(g, b, 0), at(g, b, -t), wc, 1.1); });
+    const n = ops.filter(x => x.o.side === side && !x.o.full && span({x: p.X, y: p.Y}, x.o)).length ? 1 : 0;
+    rows[side] = jn[side].length ? n + (jn[OPP[side]].length ? 1 : 0) : 0;
   }
   // 扉・窓・開口の記号と名前
   for (const {o, ed: isEd} of ops) {
@@ -332,29 +404,23 @@ function drawRoom(p) {
     sym(g, o, sp, c);
     const rot = (o.side === 'r' || o.side === 'l') ? -90 : 0;
     const lab = opText(o) + (o.approx ? '（位置だいたい）' : '');
-    tx(at(g, (sp.s0 + sp.s1) / 2, 200), lab, fpx(100, 10, 15), (o.h && (o.cat !== 'window' || o.sill) && !o.approx) ? c : '#d32f2f', rot);
+    const ln0 = jn[o.side].length ? Math.max(200, (22 + 30 * rows[o.side] + 30) / V.s) : 200;
+    tx(at(g, (sp.s0 + sp.s1) / 2, ln0), lab, fpx(100, 10, 15), (o.h && (o.cat !== 'window' || o.sill) && !o.approx) ? c : '#d32f2f', rot);
   }
   // 寸法（壁の外側。区切り寸法と全体の寸法）
   for (const side of SIDES) {
     const g = geo(p, side), L = wlen(r, side);
-    const sps = ops.filter(x => x.o.side === side).map(x => ({o: x.o, sp: span({x: p.X, y: p.Y}, x.o)})).filter(z => z.sp);
+    const sps = ops.filter(x => x.o.side === side && !x.o.full).map(x => ({o: x.o, sp: span({x: p.X, y: p.Y}, x.o)})).filter(z => z.sp);
     const rot = (side === 'r' || side === 'l') ? -90 : 0;
-    const d1 = -t - 30 / V.s, d2 = -t - (sps.length ? 62 : 30) / V.s;
-    if (sps.length && L) {
-      const marks = [{s: 0}, {s: L}];
-      for (const z of sps) { marks.push({s: z.sp.s0, o: z.o, e: 0}); marks.push({s: z.sp.s1, o: z.o, e: 1}); }
-      marks.sort((a, b) => a.s - b.s);
-      for (let i = 0; i + 1 < marks.length; i++) {
-        const a = marks[i], b = marks[i + 1], len = b.s - a.s;
-        if (len <= 0) continue;
-        // 測った数字は黒、引き算で出した数字は灰色
-        let measured = false;
-        if (a.o && b.o && a.o === b.o) measured = true;                                   // 幅 W
-        else if (a.s === 0 && b.o && b.o.from === 'left' && b.e === 0) measured = true;      // 左の角から
-        else if (b.s === L && a.o && a.o.from === 'right' && a.e === 1) measured = true;     // 右の角から
-        dim(g, a.s, b.s, d1, fmt(len), measured ? '#111' : '#90a4ae', rot);
-      }
+    if (jn[side].length) {                // くっついた壁：内側に。全体の寸法は、向かいの壁にあるので、向かいもくっついている時だけ
+      const n1 = 22 / V.s, n2 = (sps.length ? 52 : 22) / V.s;
+      if (sps.length && L) chain(g, L, sps, n1, rot, true);
+      if (jn[OPP[side]].length) dim(g, 0, g.L, n2, L ? fmt(L) : '?', L ? '#111' : '#d32f2f', rot, true);
+      tx(at(g, g.L * 0.5, (22 + 30 * rows[side] + (rows[side] ? 4 : 0)) / V.s), wname(r, side), fpx(120, 12, 16), '#1565c0', rot, 'font-weight="bold" opacity="0.8"');
+      continue;
     }
+    const d1 = -t - 30 / V.s, d2 = -t - (sps.length ? 62 : 30) / V.s;
+    if (sps.length && L) chain(g, L, sps, d1, rot, false);
     dim(g, 0, g.L, d2, L ? fmt(L) : (side === 't' || side === 'b' ? 'X がまだ' : 'Y がまだ'), L ? '#111' : '#d32f2f', rot);
     // 壁の名前（北・東…）
     tx(at(g, g.L / 2, d2 - 32 / V.s), wname(r, side), fpx(120, 12, 16), '#1565c0', rot, 'font-weight="bold"');
@@ -373,15 +439,29 @@ function drawRoom(p) {
   ln(ac, tail, '#1565c0', 2);
   tx([tip[0] + uu[0] * 12 / V.s, tip[1] + uu[1] * 12 / V.s], '北', 13, '#1565c0', 0, 'font-weight="bold"');
 }
-function dim(g, a, b, n, label, c, rot) {
-  const col = '#78909c';
+function chain(g, L, sps, n, rot, inside) {   // 区切り寸法（測った数字は黒、引き算で出した数字は灰色）
+  const marks = [{s: 0}, {s: L}];
+  for (const z of sps) { marks.push({s: z.sp.s0, o: z.o, e: 0}); marks.push({s: z.sp.s1, o: z.o, e: 1}); }
+  marks.sort((a, b) => a.s - b.s);
+  for (let i = 0; i + 1 < marks.length; i++) {
+    const a = marks[i], b = marks[i + 1], len = b.s - a.s;
+    if (len <= 0) continue;
+    let measured = false;
+    if (a.o && b.o && a.o === b.o) measured = true;                                   // 幅 W
+    else if (a.s === 0 && b.o && b.o.from === 'left' && b.e === 0) measured = true;      // 左の角から
+    else if (b.s === L && a.o && a.o.from === 'right' && a.e === 1) measured = true;     // 右の角から
+    dim(g, a.s, b.s, n, fmt(len), measured ? '#111' : '#90a4ae', rot, inside);
+  }
+}
+function dim(g, a, b, n, label, c, rot, inside) {   // inside：部屋の内側に描く（くっついた壁）
+  const col = '#78909c', k = inside ? 1 : -1;
   const p1 = at(g, a, n), p2 = at(g, b, n);
   ln(p1, p2, col, 0.8);
   for (const s of [a, b]) {
-    ln(at(g, s, -T() - 6 / V.s), at(g, s, n - 5 / V.s), col, 0.6);
+    ln(at(g, s, inside ? 3 / V.s : -T() - 6 / V.s), at(g, s, n + k * 5 / V.s), col, 0.6);
     const [x, y] = P(at(g, s, n)).map(Number); out.push(`<line x1="${x - 4}" y1="${y + 4}" x2="${x + 4}" y2="${y - 4}" stroke="#37474f" stroke-width="1.2"/>`);
   }
-  tx(at(g, (a + b) / 2, n - 11 / V.s), label, fpx(110, 11, 15), c, rot);
+  tx(at(g, (a + b) / 2, n + k * 11 / V.s), label, fpx(110, 11, 15), c, rot);
 }
 function sym(g, o, sp, c) {               // 扉・窓の記号（s：左の角から、n：部屋の内側へ。壁は n=-t〜0）
   const t = T(), {s0, s1} = sp, w = s1 - s0, mid = (s0 + s1) / 2, L = (a, b, wd = 1.3, ex = '') => ln(at(g, ...a), at(g, ...b), c, wd, ex);
@@ -436,16 +516,33 @@ const rel = e => { const rc = svg.getBoundingClientRect(); return [e.clientX - r
 svg.addEventListener('pointerdown', e => {
   if (!D) return;
   svg.setPointerCapture(e.pointerId); pts.set(e.pointerId, rel(e));
-  if (pts.size === 1) { const [x, y] = rel(e); gest = {m: 'tap', sx: x, sy: y, vx: V.x, vy: V.y}; }
-  else if (pts.size === 2) { const [a, b] = [...pts.values()]; gest = {m: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], V: {...V}}; }
+  if (pts.size === 1) {
+    const [x, y] = rel(e); gest = {m: 'tap', sx: x, sy: y, vx: V.x, vy: V.y};
+    // 選んでいる部屋の中を触って動かすと、部屋が動く（ほかの所は、図が動く）
+    if (sel && sel.t === 'room') {
+      const p = PL.find(q => q.r.id === sel.id), w = [x / V.s + V.x, y / V.s + V.y];
+      if (p && w[0] >= p.ox && w[0] <= p.ox + p.X && w[1] >= p.oy && w[1] <= p.oy + p.Y) gest.room = {id: p.r.id, ox: p.ox, oy: p.oy};
+    }
+  }
+  else if (pts.size === 2) {
+    endDrag();
+    const [a, b] = [...pts.values()]; gest = {m: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], V: {...V}}; }
 });
 svg.addEventListener('pointermove', e => {
   if (!gest || !pts.has(e.pointerId)) return;
   pts.set(e.pointerId, rel(e));
-  if (gest.m === 'tap' || gest.m === 'pan') {
+  if (gest.m === 'tap' || gest.m === 'pan' || gest.m === 'drag') {
     const [x, y] = rel(e);
-    if (gest.m === 'tap' && Math.hypot(x - gest.sx, y - gest.sy) > 10) gest.m = 'pan';
+    if (gest.m === 'tap' && Math.hypot(x - gest.sx, y - gest.sy) > 10) {
+      if (gest.room) { gest.m = 'drag'; gest.before = JSON.stringify(D); freezeFloor(floor); }
+      else gest.m = 'pan';
+    }
     if (gest.m === 'pan') { V.x = gest.vx - (x - gest.sx) / V.s; V.y = gest.vy - (y - gest.sy) / V.s; draw(); }
+    if (gest.m === 'drag') {
+      const r = room(gest.room.id), p = PL.find(q => q.r.id === r.id);
+      const res = snapPos(p, gest.room.ox + (x - gest.sx) / V.s, gest.room.oy + (y - gest.sy) / V.s);
+      r.pos = {x: res.x, y: res.y}; gest.res = res; draw();
+    }
   } else if (gest.m === 'pinch' && pts.size === 2) {
     const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const s = Math.max(0.005, Math.min(3, gest.V.s * d / gest.d));
@@ -456,11 +553,22 @@ svg.addEventListener('pointermove', e => {
 function pend(e) {
   if (!pts.has(e.pointerId)) return;
   if (gest && gest.m === 'tap' && pts.size === 1 && e.type === 'pointerup') { const [x, y] = rel(e); onTap(x / V.s + V.x, y / V.s + V.y); }
+  if (gest && gest.m === 'drag') endDrag();
   pts.delete(e.pointerId);
   if (gest && gest.m === 'pinch') gest = {m: 'done'};
   if (!pts.size) gest = null;
 }
 svg.addEventListener('pointerup', pend); svg.addEventListener('pointercancel', pend);
+function endDrag() {                     // 部屋を動かし終わった：「元に戻す」に入れて、くっついたか知らせる
+  if (!gest || gest.m !== 'drag') return;
+  const res = gest.res, before = gest.before; gest = {m: 'done'};
+  if (before !== JSON.stringify(D)) { hist.push(before); if (hist.length > 100) hist.shift(); dirty = true; }
+  refresh();
+  if (res) {
+    if (res.q) toast(`${res.q.r.name || '部屋'}にくっつきました（間に壁厚 ${T()}）`);
+    else if (res.bad) toast(`「${res.bad.r.name || '部屋'}」とは図の上の向きがちがうので、くっつきません。右の「図を右に90°回す」で向きをそろえてください`);
+  }
+}
 svg.addEventListener('wheel', e => {
   e.preventDefault(); const [x, y] = rel(e), wx = x / V.s + V.x, wy = y / V.s + V.y;
   V.s = Math.max(0.005, Math.min(3, V.s * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); V.x = wx - x / V.s; V.y = wy - y / V.s; draw();
@@ -473,18 +581,19 @@ $('#floors').addEventListener('click', e => {
 });
 
 // ---------- 図を触ったとき ----------
-function hit(w, wallOnly) {
+function hit(w, wallOnly, prefer) {     // prefer：くっついた壁を触った時、先にこの部屋の壁として見る
   const t = T(), tol = 26 / V.s;
-  if (!wallOnly) for (const p of PL) for (const o of p.r.openings) {
+  const pl = prefer ? [...PL.filter(p => p.r.id === prefer), ...PL.filter(p => p.r.id !== prefer)] : PL;
+  if (!wallOnly) for (const p of pl) for (const o of p.r.openings) {
     const sp = span({x: p.X, y: p.Y}, o); if (!sp) continue;
     const [s, n] = local(geo(p, o.side), w);
     if (s >= sp.s0 - tol && s <= sp.s1 + tol && n >= -t - tol && n <= 260 + tol) return {k: 'op', p, o};
   }
-  for (const p of PL) for (const side of SIDES) {
+  for (const p of pl) for (const side of SIDES) {
     const g = geo(p, side), [s, n] = local(g, w);
     if (s >= 0 && s <= g.L && n >= -t - tol && n <= tol) return {k: 'wall', p, side, s};
   }
-  for (const p of PL) if (w[0] >= p.ox && w[0] <= p.ox + p.X && w[1] >= p.oy && w[1] <= p.oy + p.Y) return {k: 'room', p};
+  for (const p of pl) if (w[0] >= p.ox && w[0] <= p.ox + p.X && w[1] >= p.oy && w[1] <= p.oy + p.Y) return {k: 'room', p};
   return null;
 }
 const r10 = v => Math.max(10, Math.round(v / 10) * 10);
@@ -495,14 +604,14 @@ function approxPos(r, side, s, d) {       // 触った所から、近い方の�
 }
 function onTap(wx, wy) {
   if (sel && sel.t === 'op') {           // 入力中：その部屋の壁を触ると、壁と位置が入る（ほかの窓などの上でも）
-    const h = hit([wx, wy], true);
+    const h = hit([wx, wy], true, sel.rid);
     if (h && h.p.r.id === sel.rid && h.k === 'wall') {
       { sel.draft.side = h.side; if (!sel.draft.dist || sel.draft.approx) approxPos(h.p.r, h.side, h.s, sel.draft); }
       panel(); draw();
     } else toast('入力中です。「決める」か「やめる」を押してください');
     return;
   }
-  const h = hit([wx, wy]);
+  const h = hit([wx, wy], false, sel && (sel.rid || (sel.t === 'room' && sel.id)));
   if (!h) sel = null;
   else if (h.k === 'op') sel = {t: 'op', rid: h.p.r.id, draft: clone(h.o), isNew: false};
   else if (h.k === 'wall') sel = {t: 'wall', rid: h.p.r.id, side: h.side, s: h.s};
@@ -523,19 +632,41 @@ function checks(onlyRoom) {               // 測り忘れ・おかしい所
     if (!r.ceiling) res.push([go, `${nm}：天井高がまだ`]);
     for (const o of r.openings) {
       const on = `${nm} ${wname(r, o.side)}の${CAT[o.cat]}`, g2 = `op:${r.id}:${o.id}`, miss = [];
-      if (!o.w) miss.push('W'); if (!o.h) miss.push('H'); if (!o.dist) miss.push('寄り寸法');
+      if (!o.w && !o.full) miss.push('W'); if (!o.h) miss.push('H'); if (!o.dist && !o.full) miss.push('寄り寸法');
       if (o.cat === 'window' && !o.sill) miss.push('床から窓の下まで');
       if (needHinge(o) && !o.hinge) miss.push('ちょうつがいの左右');
       if (needSwing(o) && !o.swing) miss.push('内開き・外開き');
       if (needPull(o) && !o.pull) miss.push('開く向き');
       if (o.cat === 'open' && o.frame == null) miss.push('枠のあり・なし');
       if (miss.length) res.push([g2, `${on}：${miss.join('・')}がまだ`]);
-      if (o.approx) res.push([g2, `${on}：寄り寸法がだいたいのまま`]);
+      if (o.approx && !o.full) res.push([g2, `${on}：寄り寸法がだいたいのまま`]);
       const sp = span(r, o), L = wlen(r, o.side);
       if (sp && L && (sp.s0 < 0 || sp.s1 > L)) res.push([g2, `${on}：壁の長さ（${fmt(L)}）をこえています`]);
       if (sp) for (const o2 of r.openings) {
         if (o2 === o || o2.side !== o.side || r.openings.indexOf(o2) < r.openings.indexOf(o)) continue;
         const s2 = span(r, o2); if (s2 && s2.s0 < sp.s1 && sp.s0 < s2.s1) res.push([g2, `${on}：${CAT[o2.cat]}と重なっています`]);
+      }
+    }
+  }
+  // くっついた部屋の間の壁に、両方の部屋から扉・窓が入っていないか（間の扉は、どちらか一方の部屋にだけ入れる）
+  const t = T();
+  for (const f of [1, 2, 3]) {
+    for (const [p, q] of joinsOf(placed(f))._bad) {
+      if (onlyRoom && onlyRoom !== p.r.id && onlyRoom !== q.r.id) continue;
+      res.push([`room:${p.r.id}`, `${f}階 ${p.r.name || '部屋'}と${q.r.name || '部屋'}：くっついていますが、図の上の向きがちがいます（${p.r.top}と${q.r.top}）。「図を右に90°回す」でそろえてください`]);
+    }
+    const zs = [];
+    for (const p of placed(f)) for (const o of p.r.openings) {
+      const sp = span({x: p.X, y: p.Y}, o); if (!sp || !o.side) continue;
+      zs.push({p, o, g: geo(p, o.side), s0: sp.s0, s1: sp.s1});
+    }
+    for (let i = 0; i < zs.length; i++) for (let j = i + 1; j < zs.length; j++) {
+      const a = zs[i], b = zs[j]; if (a.p === b.p) continue;
+      const [sa, na] = local(a.g, at(b.g, b.s0, -t / 2)), [sb, nb] = local(a.g, at(b.g, b.s1, -t / 2));
+      if (Math.abs(na + t / 2) > 2 || Math.abs(nb + t / 2) > 2) continue;
+      if (Math.min(sa, sb) < a.s1 && a.s0 < Math.max(sa, sb)) {
+        const r = b.p.r; if (onlyRoom && onlyRoom !== r.id && onlyRoom !== a.p.r.id) continue;
+        res.push([`op:${r.id}:${b.o.id}`, `${r.floor}階 ${r.name || '部屋'} ${wname(r, b.o.side)}の${CAT[b.o.cat]}：${a.p.r.name || '部屋'}の${CAT[a.o.cat]}と同じ所です。間の壁の${CAT[b.o.cat]}は、どちらか一方の部屋にだけ入れてください`]);
       }
     }
   }
@@ -583,7 +714,8 @@ function setHTML() {
       ${s.pillar === 'other' ? `<div class="row" style="margin-top:8px">${inp('s.wall', s.wall_t, '壁厚')}<span class="unit">mm</span></div>` : ''}
       <div class="hint">変えると、この現場の部屋の壁が全部その厚みになります。</div></div>
     <div class="fld"><label>目盛り（モジュール）</label>${seg('s.module', [[910, '910（尺）'], [1000, '1,000（メーター）']], s.module)}
-      <div class="hint">部屋どうしをくっつけるときの吸い付きと通り芯に使います（後の段で作ります）。</div></div>`;
+      <div class="hint">部屋どうしをくっつけるときの吸い付きの目盛りに使います（通り芯は後の段で作ります）。</div></div>
+    <div class="hint">壁厚を変えたときは、くっつけた部屋を動かして、くっつけ直してください。</div>`;
 }
 function roomHTML(r) {
   if (!r) return siteHTML();
@@ -610,8 +742,30 @@ function roomHTML(r) {
     <div class="hint">下のボタンか、図の壁を触って足します。</div>
     <div class="btns" style="margin-top:4px"><button data-a="addop" data-v="door">＋ 扉</button><button data-a="addop" data-v="window">＋ 窓</button><button data-a="addop" data-v="open">＋ 開口</button></div>
     <div class="list">${ops}</div>
+    ${joinHTML(r)}
     <h3>この部屋の測り忘れ</h3>${chkHTML(checks(r.id))}
     <div class="btns" style="margin-top:24px"><button class="dan" data-a="r.del">この部屋を消す</button></div>`;
+}
+const jsign = {};                        // ずれが 0 の時に、どちらへずらすか（押したボタン）を覚えておく
+function joinHTML(r) {                   // 部屋の置き場所（くっつける）
+  const pl = placed(r.floor), p = pl.find(q => q.r.id === r.id), jn = joinsOf(pl)[r.id], st = snapSteps();
+  let h = `<h3>部屋をくっつける</h3>
+    <div class="hint">この部屋を選んだまま、<b>図のこの部屋の中を指で動かす</b>と、部屋が動きます。隣の部屋に近づけると、間に壁厚 ${T()} をはさんでくっつきます。</div>
+    <div class="fld"><label>吸い付きの目盛り（壁にそった向き）</label>${seg('snap', st.map((v, i) => [i, v ? fmt(v) : '端だけ']), snapIdx())}</div>`;
+  for (const side of SIDES) for (const j of jn[side]) {
+    const q = j.q, vert = side === 'r' || side === 'l', ax = vert ? 'y' : 'x';
+    const off = vert ? p.oy - q.oy : p.ox - q.ox, key = `${r.id}.${q.r.id}.${ax}`;
+    const sg = off ? Math.sign(off) : (jsign[key] || 1);
+    const ref = vert ? wname(r, 't') : wname(r, 'l'), plus = vert ? wname(r, 'b') : wname(r, 'r');
+    h += `<div class="fld"><label><b>${wname(r, side)}の壁</b>が、${esc(q.r.name || '部屋')}の${wname(q.r, j.qs)}の壁とくっついています</label>
+      <div class="hint">この部屋の${ref}の面は、${esc(q.r.name || '部屋')}の${ref}の面から</div>
+      <div class="row">${inp(`j.${q.r.id}.${ax}`, off ? Math.abs(off) : 0)}<span class="unit">mm</span>
+      ${seg('j.dir', [[`${q.r.id}.${ax}.1`, `${plus}へ`], [`${q.r.id}.${ax}.-1`, `${ref}へ`]], `${q.r.id}.${ax}.${sg}`)}</div>
+      <div class="hint">0 で${ref}の面がそろいます。</div></div>`;
+  }
+  h += `<div class="btns"><button data-a="r.rot">図を右に90°回す</button>${r.pos ? '<button data-a="r.free">くっつけるのをやめる（横に離す）</button>' : ''}</div>
+    <div class="hint">図の上の向きがちがう部屋どうしは、くっつきません。「図を右に90°回す」で向きをそろえます（壁の方角・寄り寸法はそのまま）。</div>`;
+  return h;
 }
 function wallHTML() {
   const r = room(sel.rid), L = wlen(r, sel.side), s = sel.s;
@@ -630,11 +784,13 @@ function opHTML() {
     ${needHinge(d) ? `<div class="fld"><label>吊り元（ちょうつがい側）。部屋の中から見て</label>${seg('d.hinge', [['left', '左'], ['right', '右']], d.hinge, !d.hinge)}</div>` : ''}
     ${needSwing(d) ? `<div class="fld"><label>開き方</label>${seg('d.swing', [['in', '内開き（部屋の中へ開く）'], ['out', '外開き']], d.swing, !d.swing)}</div>` : ''}
     ${needPull(d) ? `<div class="fld"><label>戸が開く向き。部屋の中から見て</label>${seg('d.pull', [['left', '左へ開く'], ['right', '右へ開く']], d.pull, !d.pull)}</div>` : ''}
-    <div class="fld"><label>W（幅）${c === 'window' ? '　内のり' : ''}</label><div class="row">${inp('d.w', d.w, '', !d.w)}<span class="unit">mm</span></div></div>
+    ${c === 'open' ? `<div class="fld"><label>幅</label>${seg('d.full', [['false', '数字で入れる'], ['true', '壁いっぱい（両側の角まで）']], d.full ? 'true' : 'false')}
+      ${d.full ? `<div class="hint">幅は、壁の長さ${d.side && wlen(r, d.side) ? ` ${fmt(wlen(r, d.side))}` : ''}（自動）。寄り寸法は要りません。</div>` : ''}</div>` : ''}
+    ${d.full ? '' : `<div class="fld"><label>W（幅）${c === 'window' ? '　内のり' : ''}</label><div class="row">${inp('d.w', d.w, '', !d.w)}<span class="unit">mm</span></div></div>`}
     <div class="fld"><label>H（高さ）</label><div class="row">${inp('d.h', d.h, '', !d.h)}<span class="unit">mm</span></div></div>
-    <div class="fld"><label>寄り寸法（部屋の中からこの壁を見て、角から${CAT[c]}の近い方の端まで）</label>
+    ${d.full ? '' : `<div class="fld"><label>寄り寸法（部屋の中からこの壁を見て、角から${CAT[c]}の近い方の端まで）</label>
       ${seg('d.from', [['left', '左の角から'], ['right', '右の角から']], d.from)}
-      <div class="row" style="margin-top:8px">${inp('d.dist', d.dist, '', !d.dist || d.approx)}<span class="unit">mm</span><span class="unit" id="d_approx" style="color:#d32f2f">${d.approx ? 'だいたいの数字です' : ''}</span></div></div>
+      <div class="row" style="margin-top:8px">${inp('d.dist', d.dist, '', !d.dist || d.approx)}<span class="unit">mm</span><span class="unit" id="d_approx" style="color:#d32f2f">${d.approx ? 'だいたいの数字です' : ''}</span></div></div>`}
     ${c === 'window' ? `<div class="fld"><label>床から窓の下までの高さ</label><div class="row">${inp('d.sill', d.sill, '', !d.sill)}<span class="unit">mm</span></div></div>` : ''}
     ${c === 'open' ? `<div class="fld"><label>床から開口の下までの高さ（腰がある開口だけ。床までの開口は空のまま）</label><div class="row">${inp('d.sill', d.sill)}<span class="unit">mm</span></div></div>
       <div class="fld"><label>枠（入口枠・額縁）</label>${seg('d.frame', [['true', 'あり'], ['false', 'なし']], d.frame, d.frame == null)}</div>` : ''}
@@ -649,10 +805,11 @@ function opWarn() {
 }
 function newOp(cat, side) {
   return {id: uid(), cat, type: cat === 'open' ? '開口' : null, side: side || null, from: 'left', dist: null, w: null, h: null, sill: null,
-    hinge: null, swing: null, pull: null, frame: null};
+    hinge: null, swing: null, pull: null, frame: null, full: false};
 }
 function cleanOp(d) {
   const o = clone(d);
+  if (o.cat === 'open' && o.full) { delete o.w; delete o.dist; delete o.from; delete o.approx; } else delete o.full;
   if (!needHinge(o)) delete o.hinge; if (!needSwing(o)) delete o.swing; if (!needPull(o)) delete o.pull;
   if (o.cat !== 'open') delete o.frame; if (o.cat === 'door') delete o.sill;
   if (!o.approx) delete o.approx;
@@ -670,7 +827,15 @@ $('#side').addEventListener('click', e => {
     const nr = {id: uid(), floor, name: '', top: (D.rooms.filter(x => x.floor === floor).slice(-1)[0] || {}).top || '北', x: null, y: null, ceiling: null, openings: []};
     change(() => D.rooms.push(nr)); sel = {t: 'room', id: nr.id}; fit();
   }
-  else if (a === 'r.floor') { change(() => r.floor = +v); floor = +v; fit(); }
+  else if (a === 'r.floor') { change(() => { if (r.floor !== +v) delete r.pos; r.floor = +v; }); floor = +v; fit(); }
+  else if (a === 'snap') localStorage.setItem(SNAPK, v);
+  else if (a === 'r.rot') { change(() => rot90(r)); toast(`図を回しました。図の上は ${r.top} です`); }
+  else if (a === 'r.free') { change(() => delete r.pos); fit(); }
+  else if (a === 'j.dir') {
+    const [qid, ax, sg] = v.split('.'), q = room(qid), key = `${r.id}.${qid}.${ax}`;
+    jsign[key] = +sg;
+    change(() => { freezeFloor(r.floor); const cur = r.pos[ax] - q.pos[ax]; r.pos[ax] = q.pos[ax] + (+sg) * Math.abs(cur); });
+  }
   else if (a === 'r.name') change(() => r.name = v);
   else if (a === 'r.addname') { const cn = customNames(); if (!cn.includes(r.name)) { cn.push(r.name); localStorage.setItem('jissoku2:names', JSON.stringify(cn)); } toast(`「${r.name}」をボタンに足しました`); }
   else if (a === 'r.top') change(() => r.top = v);
@@ -679,7 +844,7 @@ $('#side').addEventListener('click', e => {
   else if (a === 'w.add') { const d = newOp(v, sel.side); approxPos(r, sel.side, sel.s, d); sel = {t: 'op', rid: r.id, draft: d, isNew: true}; }
   else if (a === 'op') sel = {t: 'op', rid: r.id, draft: clone(r.openings.find(o => o.id === v)), isNew: false};
   else if (a.startsWith('d.') && a !== 'd.ok' && a !== 'd.cancel' && a !== 'd.del') {
-    const k = a.slice(2); sel.draft[k] = k === 'frame' ? v === 'true' : v;
+    const k = a.slice(2); sel.draft[k] = (k === 'frame' || k === 'full') ? v === 'true' : v;
   }
   else if (a === 'd.ok') {
     const d = sel.draft;
@@ -715,6 +880,14 @@ $('#side').addEventListener('input', e => {
   if (k === 's.site') { D.site = val.trim() || D.site; return; }
   if (k === 's.wall') { const n = num(val); if (n) D.settings.wall_t = n; draw(); return; }
   const r = room(sel.id);
+  if (k.startsWith('j.')) {                // くっついた部屋とのずれを数字で
+    const [, qid, ax] = k.split('.'), q = room(qid), key = `${r.id}.${qid}.${ax}`;
+    const n = val.trim() === '0' ? 0 : num(val); if (n == null) return;
+    freezeFloor(r.floor);
+    const cur = r.pos[ax] - q.pos[ax], sg = cur ? Math.sign(cur) : (jsign[key] || 1);
+    r.pos[ax] = q.pos[ax] + sg * n; jsign[key] = sg;
+    draw(); return;
+  }
   if (k === 'r.name') {
     r.name = val.trim();
     const names = [...ROOM_NAMES, ...customNames()];
