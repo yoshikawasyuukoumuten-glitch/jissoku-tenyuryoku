@@ -91,7 +91,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/02-11';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/02-12';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -372,7 +372,7 @@ function stairMiss(st) {                // 要るのは段数（曲がる階段�
   if (st.type !== 'straight' && !st.n1) m.push('曲がるまでの段数');
   return m;
 }
-function stairEff(W, H, st) {            // 使う数字：測った数字があればそれ、無ければ部屋の大きさ（内法）から計算。{t, w, rise, autoT, autoW, autoR} か null
+function stairEff(W, H, st, ch) {        // ch：その部屋の天井高（蹴上げ＝天井高÷段数。2026-12-03 信明さん）            // 使う数字：測った数字があればそれ、無ければ部屋の大きさ（内法）から計算。{t, w, rise, autoT, autoW, autoR} か null
   if (!st || stairMiss(st).length) return null;
   const A = st.dir === 'v' ? H : W, B = st.dir === 'v' ? W : H, T = st.n - 1, n1 = st.n1 || 0, wind = st.turn === 'winder';
   let t = st.tread || null, w = st.width || null;
@@ -388,10 +388,11 @@ function stairEff(W, H, st) {            // 使う数字：測った数字があ
     else if (!w) w = A - n1 * t;
   }
   if (!(t > 0 && w > 0 && isFinite(t) && isFinite(w))) return null;
-  return {t, w, rise: st.rise || (st.fh ? st.fh / st.n : null), autoT: !st.tread, autoW: !st.width, autoR: !st.rise};
+  const rise = st.rise || (st.fh ? st.fh / st.n : ch ? ch / st.n : null), riseBy = st.rise ? '' : st.fh ? '（階高÷段数）' : ch ? '（天井高÷段数）' : '';
+  return {t, w, rise, riseBy, autoT: !st.tread, autoW: !st.width, autoR: !st.rise};
 }
-function stairGeom(W, H, st) {           // 段の線など（部屋の内法の左上が原点）。足りない数字があれば null
-  const ef = stairEff(W, H, st); if (!ef) return null;
+function stairGeom(W, H, st, ch) {       // 段の線など（部屋の内法の左上が原点）。足りない数字があれば null
+  const ef = stairEff(W, H, st, ch); if (!ef) return null;
   const {O, u, v} = stairFrame(W, H, st.start, st.dir), t = ef.t, w = ef.w, T = st.n - 1;
   const P = (a, b) => [O[0] + u[0] * a + v[0] * b, O[1] + u[1] * a + v[1] * b];
   const seg = [], steps = [], out = [];  // seg：外形・踊り場の線、steps：段の線（上る順の番号つき）
@@ -1362,9 +1363,9 @@ function stairIcon(type, start, dir, on) {   // 上り始めの角と向きの�
 }
 function stairInfo(r) {
   const st = r.stair; if (!st) return '';
-  const S = shapeOf(r), g = S && stairGeom(S.W, S.H, st), out = [];
+  const S = shapeOf(r), g = S && stairGeom(S.W, S.H, st, r.ceiling), out = [];
   if (g) { const e = g.ef, k = b => b ? '（計算）' : '（測った数字）';
-    out.push(`踏面 ${fmt(e.t)}${k(e.autoT)}・幅 ${fmt(e.w)}${k(e.autoW)}` + (e.rise ? `・蹴上げ ${fmt(e.rise)}${e.autoR ? '（階高÷段数）' : '（測った数字）'}` : '')); }
+    out.push(`踏面 ${fmt(e.t)}${k(e.autoT)}・幅 ${fmt(e.w)}${k(e.autoW)}` + (e.rise ? `・蹴上げ ${fmt(e.rise)}${e.autoR ? e.riseBy : '（測った数字）'}` : '')); }
   else if (S && !stairMiss(st).length) out.push('<span style="color:#d32f2f">部屋の大きさから計算できません。踏面か幅を測って入れてください</span>');
   if (st.rise && st.n) out.push(`階高（蹴上げ×段数）${fmt(st.rise * st.n)}` + (st.fh ? `・測った階高 ${fmt(st.fh)}（${fmt(Math.abs(st.rise * st.n - st.fh))} ちがい）` : ''));
   else if (st.fh) out.push(`階高 ${fmt(st.fh)}（測った数字）`);
@@ -1389,7 +1390,7 @@ function stairHTML(r) {                  // 部屋の欄の「階段」
     ${f('n', '段数（蹴上げの数。下の床から上の床まで何回上がるか）', true)}
     ${st.type !== 'straight' ? f('n1', '曲がるまでの段数（上り始めから、曲がる所の手前まで）', true) : ''}
     <div class="hint">踏面と幅は、部屋の X・Y から計算します。測ったときだけ、下に入れてください（空のままでよい）。</div>
-    ${f('tread', '踏面（足を乗せる奥行き）')}${f('width', '幅')}${f('rise', '蹴上げ（1段の高さ）')}${f('fh', '階高（下の床から上の床まで。入れると蹴上げを計算）')}
+    ${f('tread', '踏面（足を乗せる奥行き）')}${f('width', '幅')}${f('rise', '蹴上げ（1段の高さ。空なら 天井高÷段数）')}${f('fh', '階高（下の床から上の床まで。入れると 階高÷段数 で蹴上げを計算）')}
     <div class="hint" id="st_info">${stairInfo(r)}</div>
     <div class="btns"><button data-a="st.up" style="font-size:15px;min-height:42px">この階段を${r.floor + 1}階にも出す</button><button class="dan" data-a="st.del" style="font-size:15px;min-height:42px">階段を消す</button></div>`;
 }
