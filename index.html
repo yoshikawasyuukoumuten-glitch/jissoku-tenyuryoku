@@ -91,7 +91,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/02-3';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/02-4';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -138,15 +138,27 @@ let D = null, floor = 1, sel = null, hist = [], dirty = false, drv = null, V = {
 const room = id => D.rooms.find(r => r.id === id);
 const T = () => D.settings.wall_t;
 const wname = (r, side) => DIRS[(DIRS.indexOf(r.top) + SIDES.indexOf(side)) % 4];
-const wlen = (r, side) => (side === 't' || side === 'b') ? r.x : r.y;
-function span(r, o) {                    // 壁の「左の角」から測った、開口の始まり s0 と終わり s1
+// 寸法の入れ方（部屋ごと）：dim 'shin'＝通り芯の間隔（壁の真ん中から真ん中）／'in' か無し＝壁の内法。入れた数字は x・y にそのまま残す。
+// 図を描く・調べる時は、内法に直して使う（内法＝通り芯の間隔－壁厚）。通り芯の部屋の寄り寸法は、通り芯から測った数字。
+const isShin = r => r.dim === 'shin';
+const inn = (r, v) => { if (!v) return null; if (r.inner || !isShin(r)) return v; const w = v - T(); return w > 0 ? w : null; };
+const IX = r => inn(r, r.x), IY = r => inn(r, r.y);
+const wlen = (r, side) => (side === 't' || side === 'b') ? IX(r) : IY(r);   // 内法の壁の長さ
+const wlenE = (r, side) => (side === 't' || side === 'b') ? r.x : r.y;      // 入れた数字
+const dOff = r => isShin(r) ? T() / 2 : 0;                                  // 通り芯から測った寄り寸法 → 角からに直す時に引く数
+const DIMS = [['shin', '通り芯の間隔（芯々）'], ['in', '壁の内法']];
+function span(r, o) {                    // 壁の「左の角」（内側の面）から測った、開口の始まり s0 と終わり s1
   const L = wlen(r, o.side);
   if (o.full) return o.side && L ? {s0: 0, s1: L, L} : null;      // 壁いっぱい（両側の角まで）
   if (!o.side || !o.w || !o.dist) return null;
-  if (o.from === 'right') { if (!L) return null; const s1 = L - o.dist; return {s0: s1 - o.w, s1, L}; }
-  return {s0: o.dist, s1: o.dist + o.w, L};
+  const d = o.dist - dOff(r);
+  if (o.from === 'right') { if (!L) return null; const s1 = L - d; return {s0: s1 - o.w, s1, L}; }
+  return {s0: d, s1: d + o.w, L};
 }
-const areaT = r => (r.x && r.y) ? Math.ceil(r.x * r.y / 100000) : null;   // 0.1㎡ の単位。小数第2位は切り上げ（決定事項 7-2）
+// 床面積（0.1㎡ の単位。小数第2位は切り上げ。決定事項 7-2）：areaT は通り芯の面積（図面の床面積）、areaI は内法の面積（床の仕上げの数量用）
+const areaT = r => { const x = IX(r), y = IY(r), t = T(); return x && y ? Math.ceil((x + t) * (y + t) / 100000) : null; };
+const areaI = r => { const x = IX(r), y = IY(r); return x && y ? Math.ceil(x * y / 100000) : null; };
+const areaHTML = r => areaT(r) ? `${areaS(areaT(r))}　<small style="font-size:15px;font-weight:normal;color:#607d8b">内法 ${areaS(areaI(r))}</small>` : '—';
 const areaS = t => t == null ? '' : (t / 10).toFixed(1) + '㎡';
 
 function opText(o) {
@@ -200,6 +212,9 @@ function showStart(mode) {
         ${n.pillar === 'other' ? `<div class="row" style="margin-top:8px"><input id="n_wall" inputmode="numeric" value="${n.wall_t || ''}" placeholder="壁厚"><span class="unit">mm（鉄骨・コンクリートの建物など）</span></div>` : ''}</div>
       <div class="fld"><label>目盛り（モジュール）</label>
         <div class="seg">${[[910, '910（尺モジュール）'], [1000, '1,000（メーターモジュール）']].map(([v, l]) => `<button data-n="module" data-v="${v}" class="${n.module === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      <div class="fld"><label>寸法の入れ方（部屋ごとにも変えられます）</label>
+        <div class="seg">${DIMS.map(([v, l]) => `<button data-n="dim" data-v="${v}" class="${n.dim === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <div class="hint" style="text-align:left">図面から入れる時は通り芯の間隔、現場でメジャーで測る時は壁の内法。</div></div>
       <p class="warn" id="n_warn"></p>
       <div class="btns"><button class="pri" data-n="make">この現場を作る</button><button data-n="back">やめる</button></div></div>`;
     return;
@@ -218,9 +233,10 @@ $('#start').addEventListener('click', async e => {
   const b = e.target.closest('[data-n]'); if (!b) return;
   const k = b.dataset.n, v = b.dataset.v;
   try {
-    if (k === 'new') { newSite = {site: '', pillar: '105', wall_t: 130, module: 910}; showStart('new'); }
+    if (k === 'new') { newSite = {site: '', pillar: '105', wall_t: 130, module: 910, dim: 'in'}; showStart('new'); }
     else if (k === 'back') showStart();
     else if (k === 'close') { hideStart(); refresh(); }
+    else if (k === 'dim') { readNew(); newSite.dim = v; showStart('new'); }
     else if (k === 'pillar' || k === 'module') { readNew(); newSite[k] = k === 'module' ? +v : v; if (k === 'pillar' && v !== 'other') newSite.wall_t = PILLAR[v][1]; showStart('new'); }
     else if (k === 'make') makeSite();
     else if (k === 'local') { const r = JSON.parse(localStorage.getItem(v)); openData(r.D, r.drv || null, !!r.dirty); }
@@ -243,7 +259,7 @@ function makeSite() {
   if (!n.wall_t) { warn.textContent = '壁厚を数字で入れてください'; return; }
   const today = new Date(), iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   openData({kind: '実測_現場', ver: 1, id: uid(), site: n.site, created: iso, updated: null, app: '', file: null,
-    settings: {pillar: n.pillar, wall_t: n.wall_t, module: n.module}, rooms: []}, null, true);
+    settings: {pillar: n.pillar, wall_t: n.wall_t, module: n.module, dim: n.dim}, rooms: []}, null, true);
   toast('現場を作りました。右の「部屋を足す」から始めてください');
 }
 function openData(data, d, isDirty) {
@@ -262,12 +278,12 @@ $('#file').onchange = async e => {
 function placed(fl) {
   const t = T(), out = [], rs = D.rooms.filter(r => r.floor === fl);
   let mx = -Infinity;
-  for (const r of rs) if (r.pos) mx = Math.max(mx, r.pos.x + (r.x || 3000) + t);
+  for (const r of rs) if (r.pos) mx = Math.max(mx, r.pos.x + (IX(r) || 3000) + t);
   let x = mx === -Infinity ? 0 : mx + t + 4000;
   for (const r of rs) {
-    const ph = !(r.x && r.y), X = r.x || 3000, Y = r.y || 3000;
-    if (r.pos) { out.push({r, ox: r.pos.x, oy: r.pos.y, X, Y, ph}); continue; }
-    out.push({r, ox: x, oy: 0, X, Y, ph});
+    const ph = !(IX(r) && IY(r)), X = IX(r) || 3000, Y = IY(r) || 3000, ir = {x: X, y: Y, inner: true, dim: r.dim};
+    if (r.pos) { out.push({r, ox: r.pos.x, oy: r.pos.y, X, Y, ph, ir}); continue; }
+    out.push({r, ox: x, oy: 0, X, Y, ph, ir});
     x += X + 2 * t + 4000;            // 寸法が隣の部屋とぶつからないように、間を空ける
   }
   return out;
@@ -336,7 +352,7 @@ function snapPos(p, cx, cy) {            // 動かしている部屋の壁の真
 }
 function rot90(r) {                      // 図を右に90°回す（実物は同じ。壁の方角・寄り寸法の左右はそのまま）
   const map = {l: 't', t: 'r', r: 'b', b: 'l'}, nt = wname(r, 'l');
-  if (r.pos) { const X = r.x || 3000, Y = r.y || 3000; r.pos = {x: Math.round(r.pos.x + (X - Y) / 2), y: Math.round(r.pos.y + (Y - X) / 2)}; }
+  if (r.pos) { const X = IX(r) || 3000, Y = IY(r) || 3000; r.pos = {x: Math.round(r.pos.x + (X - Y) / 2), y: Math.round(r.pos.y + (Y - X) / 2)}; }
   [r.x, r.y] = [r.y, r.x]; r.top = nt;
   for (const o of r.openings) if (o.side) o.side = map[o.side];
 }
@@ -370,7 +386,7 @@ function draw() {
   const t = T(), segs = [];
   for (const p of PL) for (const {o} of opsOf(p.r)) {
     if (!o.side) continue;
-    const sp = span({x: p.X, y: p.Y}, o); if (!sp) continue;
+    const sp = span(p.ir, o); if (!sp) continue;
     const g = geo(p, o.side), s0 = Math.max(0, sp.s0), s1 = Math.min(g.L, sp.s1);
     if (s1 > s0) segs.push({p, g, s0, s1});
   }
@@ -402,12 +418,12 @@ function drawRoom(p) {
   // くっついた壁は、寸法と壁の名前を部屋の内側に描く。そのぶん扉・窓の名前を内側へずらす
   const rows = {};
   for (const side of SIDES) {
-    const n = ops.filter(x => x.o.side === side && !x.o.full && span({x: p.X, y: p.Y}, x.o)).length ? 1 : 0;
+    const n = ops.filter(x => x.o.side === side && !x.o.full && span(p.ir, x.o)).length ? 1 : 0;
     rows[side] = jn[side].length ? n + (jn[OPP[side]].length ? 1 : 0) : 0;
   }
   // 扉・窓・開口の記号と名前
   for (const {o, ed: isEd} of ops) {
-    const g = geo(p, o.side || 't'), sp = span({x: p.X, y: p.Y}, o);
+    const g = geo(p, o.side || 't'), sp = span(p.ir, o);
     const isSel = isEd || (sel && sel.t === 'op' && sel.rid === r.id && sel.draft && sel.draft.id === o.id);
     const c = isSel ? '#ef6c00' : '#111';
     if (!o.side) continue;
@@ -420,19 +436,20 @@ function drawRoom(p) {
   }
   // 寸法（壁の外側。区切り寸法と全体の寸法）
   for (const side of SIDES) {
-    const g = geo(p, side), L = wlen(r, side);
-    const sps = ops.filter(x => x.o.side === side && !x.o.full).map(x => ({o: x.o, sp: span({x: p.X, y: p.Y}, x.o)})).filter(z => z.sp);
+    const g = geo(p, side), L = wlen(r, side), h = t / 2, sh = isShin(r);   // 寸法は壁の真ん中（通り芯）から
+    const cc = L ? fmt(L + t) : '?', ccc = L ? (sh ? '#111' : '#90a4ae') : '#d32f2f';   // 通り芯の間隔：入れた数字なら黒、内法から出したなら灰色
+    const sps = ops.filter(x => x.o.side === side && !x.o.full).map(x => ({o: x.o, sp: span(p.ir, x.o)})).filter(z => z.sp);
     const rot = (side === 'r' || side === 'l') ? -90 : 0;
     if (jn[side].length) {                // くっついた壁：内側に。全体の寸法は、向かいの壁にあるので、向かいもくっついている時だけ
       const n1 = 22 / V.s, n2 = (sps.length ? 52 : 22) / V.s;
-      if (sps.length && L) chain(g, L, sps, n1, rot, true);
-      if (jn[OPP[side]].length) dim(g, 0, g.L, n2, L ? fmt(L) : '?', L ? '#111' : '#d32f2f', rot, true);
+      if (sps.length && L) chain(g, L, sps, n1, rot, true, sh);
+      if (jn[OPP[side]].length) dim(g, -h, g.L + h, n2, cc, ccc, rot, true);
       tx(at(g, g.L * 0.5, (22 + 30 * rows[side] + (rows[side] ? 4 : 0)) / V.s), wname(r, side), fpx(120, 12, 16), '#1565c0', rot, 'font-weight="bold" opacity="0.8"');
       continue;
     }
     const d1 = -t - 30 / V.s, d2 = -t - (sps.length ? 62 : 30) / V.s;
-    if (sps.length && L) chain(g, L, sps, d1, rot, false);
-    dim(g, 0, g.L, d2, L ? fmt(L) : (side === 't' || side === 'b' ? 'X がまだ' : 'Y がまだ'), L ? '#111' : '#d32f2f', rot);
+    if (sps.length && L) chain(g, L, sps, d1, rot, false, sh);
+    dim(g, -h, g.L + h, d2, L ? cc : (side === 't' || side === 'b' ? 'X がまだ' : 'Y がまだ'), ccc, rot);
     // 壁の名前（北・東…）
     tx(at(g, g.L / 2, d2 - 32 / V.s), wname(r, side), fpx(120, 12, 16), '#1565c0', rot, 'font-weight="bold"');
   }
@@ -440,7 +457,8 @@ function drawRoom(p) {
   const cx = p.ox + p.X / 2, cy = p.oy + p.Y / 2, f1 = fpx(220, 13, 26), f2 = fpx(160, 11, 19);
   tx([cx, cy - f1 * 0.9 / V.s], r.name || '部屋名がまだ', f1, r.name ? '#111' : '#d32f2f', 0, 'font-weight="bold"');
   tx([cx, cy + f2 * 0.3 / V.s], p.ph ? 'X・Y がまだ' : areaS(areaT(r)), f2, p.ph ? '#d32f2f' : '#111');
-  tx([cx, cy + f2 * 1.5 / V.s], r.ceiling ? `天井 ${fmt(r.ceiling)}` : '天井高がまだ', f2 * 0.85, r.ceiling ? '#455a64' : '#d32f2f');
+  if (!p.ph) tx([cx, cy + f2 * 1.45 / V.s], `内法 ${fmt(p.X)}×${fmt(p.Y)}　${areaS(areaI(r))}`, f2 * 0.72, isShin(r) ? '#78909c' : '#455a64');
+  tx([cx, cy + f2 * (p.ph ? 1.5 : 2.5) / V.s], r.ceiling ? `天井 ${fmt(r.ceiling)}` : '天井高がまだ', f2 * 0.85, r.ceiling ? '#455a64' : '#d32f2f');
   // 北の向き（部屋ごと）
   const ns = SIDES[(4 - DIRS.indexOf(r.top)) % 4], gn = geo(p, ns), mid = at(gn, gn.L / 2, 0);
   const ctr = [cx, cy], u = [mid[0] - cx, mid[1] - cy], ul = Math.hypot(u[0], u[1]) || 1, uu = [u[0] / ul, u[1] / ul];
@@ -450,8 +468,8 @@ function drawRoom(p) {
   ln(ac, tail, '#1565c0', 2);
   tx([tip[0] + uu[0] * 12 / V.s, tip[1] + uu[1] * 12 / V.s], '北', 13, '#1565c0', 0, 'font-weight="bold"');
 }
-function chain(g, L, sps, n, rot, inside) {   // 区切り寸法（測った数字は黒、引き算で出した数字は灰色）
-  const marks = [{s: 0}, {s: L}];
+function chain(g, L, sps, n, rot, inside, sh) {   // 区切り寸法。両はしは壁の真ん中（通り芯）から（測った数字は黒、引き算で出した数字は灰色）
+  const h = T() / 2, marks = [{s: -h}, {s: L + h}];
   for (const z of sps) { marks.push({s: z.sp.s0, o: z.o, e: 0}); marks.push({s: z.sp.s1, o: z.o, e: 1}); }
   marks.sort((a, b) => a.s - b.s);
   for (let i = 0; i + 1 < marks.length; i++) {
@@ -459,8 +477,8 @@ function chain(g, L, sps, n, rot, inside) {   // 区切り寸法（測った数�
     if (len <= 0) continue;
     let measured = false;
     if (a.o && b.o && a.o === b.o) measured = true;                                   // 幅 W
-    else if (a.s === 0 && b.o && b.o.from === 'left' && b.e === 0) measured = true;      // 左の角から
-    else if (b.s === L && a.o && a.o.from === 'right' && a.e === 1) measured = true;     // 右の角から
+    else if (sh && a.s === -h && b.o && b.o.from === 'left' && b.e === 0) measured = true;      // 左の通り芯から（通り芯で入れた部屋）
+    else if (sh && b.s === L + h && a.o && a.o.from === 'right' && a.e === 1) measured = true;  // 右の通り芯から
     dim(g, a.s, b.s, n, fmt(len), measured ? '#111' : '#90a4ae', rot, inside);
   }
 }
@@ -597,7 +615,7 @@ function hit(w, wallOnly, prefer) {     // prefer：くっついた壁を触っ�
   const t = T(), tol = 26 / V.s;
   const pl = prefer ? [...PL.filter(p => p.r.id === prefer), ...PL.filter(p => p.r.id !== prefer)] : PL;
   if (!wallOnly) for (const p of pl) for (const o of p.r.openings) {
-    const sp = span({x: p.X, y: p.Y}, o); if (!sp) continue;
+    const sp = span(p.ir, o); if (!sp) continue;
     const [s, n] = local(geo(p, o.side), w);
     if (s >= sp.s0 - tol && s <= sp.s1 + tol && n >= -t - tol && n <= 260 + tol) return {k: 'op', p, o};
   }
@@ -610,8 +628,8 @@ function hit(w, wallOnly, prefer) {     // prefer：くっついた壁を触っ�
 }
 const r10 = v => Math.max(10, Math.round(v / 10) * 10);
 function approxPos(r, side, s, d) {       // 触った所から、近い方の角からのだいたいの寄り寸法
-  const L = wlen(r, side) || 0, half = (d.w || 0) / 2;
-  if (!L || s <= L / 2) { d.from = 'left'; d.dist = r10(s - half); } else { d.from = 'right'; d.dist = r10(L - s - half); }
+  const L = wlen(r, side) || 0, half = (d.w || 0) / 2, off = dOff(r);   // 通り芯の部屋は、通り芯からの数字にする
+  if (!L || s <= L / 2) { d.from = 'left'; d.dist = r10(s - half + off); } else { d.from = 'right'; d.dist = r10(L - s - half + off); }
   d.approx = true;
 }
 function onTap(wx, wy) {
@@ -682,7 +700,7 @@ function checks(onlyRoom) {               // 測り忘れ・おかしい所
     }
     const zs = [];
     for (const p of placed(f)) for (const o of p.r.openings) {
-      const sp = span({x: p.X, y: p.Y}, o); if (!sp || !o.side) continue;
+      const sp = span(p.ir, o); if (!sp || !o.side) continue;
       zs.push({p, o, g: geo(p, o.side), s0: sp.s0, s1: sp.s1});
     }
     for (let i = 0; i < zs.length; i++) for (let j = i + 1; j < zs.length; j++) {
@@ -699,13 +717,13 @@ function checks(onlyRoom) {               // 測り忘れ・おかしい所
 }
 const chkHTML = res => `<ul class="chk" id="chk">${res.length ? res.map(([g, m]) => `<li data-a="go" data-v="${esc(g)}">${esc(m)}</li>`).join('') : '<li class="g">測り忘れはありません</li>'}</ul>`;
 function totalsHTML() {
-  let h = '', all = 0;
+  let h = '', all = 0, allI = 0;
   for (const f of [1, 2, 3]) {
     const rs = D.rooms.filter(r => r.floor === f); if (!rs.length) continue;
-    const sum = rs.reduce((a, r) => a + (areaT(r) || 0), 0); all += sum;
-    h += `<div>${f}階の合計　<b>${areaS(sum)}</b></div>`;
+    const sum = rs.reduce((a, r) => a + (areaT(r) || 0), 0), si = rs.reduce((a, r) => a + (areaI(r) || 0), 0); all += sum; allI += si;
+    h += `<div>${f}階の合計　<b>${areaS(sum)}</b>　<small style="color:#607d8b">内法 ${areaS(si)}</small></div>`;
   }
-  return h ? `<div class="tot">${h}<div>全部の合計　<b>${areaS(all)}</b></div><div class="hint">部屋ごとに小数第2位を切り上げて、足しています。</div></div>` : '';
+  return h ? `<div class="tot">${h}<div>全部の合計　<b>${areaS(all)}</b>　<small style="color:#607d8b">内法 ${areaS(allI)}</small></div><div class="hint">太い字は通り芯（壁の真ん中）で出した面積、小さい字は内法の面積。部屋ごとに小数第2位を切り上げて、足しています。</div></div>` : '';
 }
 function panel() {
   const el = $('#side');
@@ -723,7 +741,7 @@ function siteHTML() {
     <div class="hint">壁厚 ${s.wall_t}${PILLAR[s.pillar] ? `（${PILLAR[s.pillar][0]}）` : ''}・目盛り ${fmt(s.module)}</div>
     <button data-a="settings" style="font-size:15px;min-height:40px">現場の決まりを見る・直す</button>
     <h3>${floor}階の部屋</h3>
-    <div class="list">${rs.map(r => `<button data-a="room" data-v="${r.id}">${esc(r.name || '（部屋名なし）')}　${r.x && r.y ? `${fmt(r.x)}×${fmt(r.y)}　${areaS(areaT(r))}` : '<span style="color:#d32f2f">X・Y がまだ</span>'}</button>`).join('') || '<p class="hint">まだありません。</p>'}</div>
+    <div class="list">${rs.map(r => `<button data-a="room" data-v="${r.id}">${esc(r.name || '（部屋名なし）')}　${IX(r) && IY(r) ? `${fmt(r.x)}×${fmt(r.y)}${isShin(r) ? '（芯々）' : '（内法）'}　${areaS(areaT(r))}` : '<span style="color:#d32f2f">X・Y がまだ</span>'}</button>`).join('') || '<p class="hint">まだありません。</p>'}</div>
     <div class="btns"><button class="pri" data-a="addroom">＋ 部屋を足す（${floor}階）</button></div>
     <h3>床面積</h3>${totalsHTML() || '<p class="hint">X・Y を入れると出ます。</p>'}
     <h3>測り忘れ</h3>${chkHTML(checks())}
@@ -739,7 +757,9 @@ function setHTML() {
       ${s.pillar === 'other' ? `<div class="row" style="margin-top:8px">${inp('s.wall', s.wall_t, '壁厚')}<span class="unit">mm</span></div>` : ''}
       <div class="hint">変えると、この現場の部屋の壁が全部その厚みになります。</div></div>
     <div class="fld"><label>目盛り（モジュール）</label>${seg('s.module', [[910, '910（尺）'], [1000, '1,000（メーター）']], s.module)}
-      <div class="hint">部屋どうしをくっつけるときの吸い付きの目盛り（壁の真ん中の線で数える）に使います。通り芯の記号と芯々寸法は、後の段で作ります。</div></div>
+      <div class="hint">部屋どうしをくっつけるときの吸い付きの目盛り（壁の真ん中の線で数える）に使います。通り芯の記号は、後の段で作ります。</div></div>
+    <div class="fld"><label>寸法の入れ方（これから足す部屋の、初めの形）</label>${seg('s.dim', DIMS, D.settings.dim === 'shin' ? 'shin' : 'in')}
+      <div class="hint">今ある部屋は変わりません。部屋ごとに、部屋の欄で変えられます。</div></div>
     <div class="hint">壁厚を変えたときは、くっつけた部屋を動かして、くっつけ直してください。</div>`;
 }
 function roomHTML(r) {
@@ -749,7 +769,7 @@ function roomHTML(r) {
   let ops = '';
   for (const side of [...SIDES].sort((a, b) => DIRS.indexOf(wname(r, a)) - DIRS.indexOf(wname(r, b)))) {   // 北・東・南・西の順
     const os = r.openings.filter(o => o.side === side);
-    ops += `<div class="w">${wname(r, side)}の壁　${wlen(r, side) ? fmt(wlen(r, side)) : '—'}</div>` +
+    ops += `<div class="w">${wname(r, side)}の壁　${wlenE(r, side) ? fmt(wlenE(r, side)) + (isShin(r) ? '（芯々）' : '') : '—'}</div>` +
       (os.map(o => `<button data-a="op" data-v="${o.id}">${CAT[o.cat]}　${esc(opText(o))}　${o.dist ? `${o.from === 'right' ? '右' : '左'}から${fmt(o.dist)}${o.approx ? '（だいたい）' : ''}` : ''}</button>`).join('') || '');
   }
   return `<button data-a="home" style="font-size:15px;min-height:40px">← 現場に戻る</button>
@@ -759,10 +779,12 @@ function roomHTML(r) {
       <div class="row" style="margin-top:8px"><input class="txt" data-k="r.name" value="${esc(r.name || '')}" placeholder="ほかの名前は、ここに書く" style="flex:1;width:auto"></div>
       <div id="r_addname">${custom ? `<button data-a="r.addname" style="font-size:15px;min-height:40px;margin-top:6px">「${esc(r.name)}」をボタンに足す</button>` : ''}</div></div>
     <div class="fld"><label>図の上の向き（図の上の壁が、どの方角か）</label>${seg('r.top', DIRS.map(d => [d, d]), r.top)}</div>
-    <div class="fld"><label>X（図の横の長さ。内のり）</label><div class="row">${inp('r.x', r.x, '', !r.x)}<span class="unit">mm</span></div></div>
-    <div class="fld"><label>Y（図の縦の長さ。内のり）</label><div class="row">${inp('r.y', r.y, '', !r.y)}<span class="unit">mm</span></div></div>
+    <div class="fld"><label>寸法の入れ方</label>${seg('r.dim', DIMS, isShin(r) ? 'shin' : 'in')}
+      <div class="hint">${isShin(r) ? `通り芯の間隔（壁の真ん中から真ん中）を入れます。内法は壁厚 ${T()} を引いて出します。寄り寸法も通り芯から。` : '壁の内側の面から面までを入れます（メジャーで測った数字）。寄り寸法は部屋の角から。'}</div></div>
+    <div class="fld"><label>X（図の横の長さ。${isShin(r) ? '通り芯の間隔' : '内法'}）</label><div class="row">${inp('r.x', r.x, '', !r.x)}<span class="unit">mm</span></div></div>
+    <div class="fld"><label>Y（図の縦の長さ。${isShin(r) ? '通り芯の間隔' : '内法'}）</label><div class="row">${inp('r.y', r.y, '', !r.y)}<span class="unit">mm</span></div></div>
     <div class="fld"><label>天井高</label><div class="row">${inp('r.ceiling', r.ceiling, '', !r.ceiling)}<span class="unit">mm</span></div></div>
-    <div class="fld"><label>床面積</label><div class="big" id="r_area">${r.x && r.y ? areaS(areaT(r)) : '—'}</div></div>
+    <div class="fld"><label>床面積（通り芯で）</label><div class="big" id="r_area">${areaHTML(r)}</div></div>
     <h3>扉・窓・開口</h3>
     <div class="hint">下のボタンか、図の壁を触って足します。</div>
     <div class="btns" style="margin-top:4px"><button data-a="addop" data-v="door">＋ 扉</button><button data-a="addop" data-v="window">＋ 窓</button><button data-a="addop" data-v="open">＋ 開口</button></div>
@@ -796,7 +818,7 @@ function wallHTML() {
   const r = room(sel.rid), L = wlen(r, sel.side), s = sel.s;
   return `<button data-a="room" data-v="${r.id}" style="font-size:15px;min-height:40px">← 部屋に戻る</button>
     <h2>${esc(r.name || '部屋')}　${wname(r, sel.side)}の壁</h2>
-    <div class="hint">壁の長さ ${L ? fmt(L) : '—'}。触った所は、部屋の中から見て${L && s > L / 2 ? `右から約 ${fmt(r10(L - s))}` : `左から約 ${fmt(r10(s))}`}。</div>
+    <div class="hint">壁の長さ ${wlenE(r, sel.side) ? fmt(wlenE(r, sel.side)) + (isShin(r) ? '（芯々）' : '') : '—'}。触った所は、部屋の中から見て${L && s > L / 2 ? `右の${isShin(r) ? '通り芯' : '角'}から約 ${fmt(r10(L - s + dOff(r)))}` : `左の${isShin(r) ? '通り芯' : '角'}から約 ${fmt(r10(s + dOff(r)))}`}。</div>
     <div class="btns"><button class="pri" data-a="w.add" data-v="door">扉を足す</button><button class="pri" data-a="w.add" data-v="window">窓を足す</button><button class="pri" data-a="w.add" data-v="open">開口を足す</button></div>
     <div class="hint" style="margin-top:12px">寄り寸法は、触った所からだいたいの数字を入れます。測った数字に直してください。</div>`;
 }
@@ -805,16 +827,16 @@ function opHTML() {
   const types = c === 'door' ? DOORS : c === 'window' ? WINDOWS : null;
   return `<h2>${CAT[c]}を${sel.isNew ? '足す' : '直す'}　<small style="font-size:15px;color:#607d8b">${esc(r.name || '')}</small></h2>
     ${types ? `<div class="fld"><label>種類</label>${seg('d.type', types.map(x => [x, x]), d.type, !d.type)}</div>` : ''}
-    <div class="fld"><label>どの壁か（図の壁を触っても選べます）</label>${seg('d.side', SIDES.map(s => [s, `${wname(r, s)}　${wlen(r, s) ? fmt(wlen(r, s)) : ''}`]), d.side, !d.side)}</div>
+    <div class="fld"><label>どの壁か（図の壁を触っても選べます）</label>${seg('d.side', SIDES.map(s => [s, `${wname(r, s)}　${wlenE(r, s) ? fmt(wlenE(r, s)) : ''}`]), d.side, !d.side)}</div>
     ${needHinge(d) ? `<div class="fld"><label>吊り元（ちょうつがい側）。部屋の中から見て</label>${seg('d.hinge', [['left', '左'], ['right', '右']], d.hinge, !d.hinge)}</div>` : ''}
     ${needSwing(d) ? `<div class="fld"><label>開き方</label>${seg('d.swing', [['in', '内開き（部屋の中へ開く）'], ['out', '外開き']], d.swing, !d.swing)}</div>` : ''}
     ${needPull(d) ? `<div class="fld"><label>戸が開く向き。部屋の中から見て</label>${seg('d.pull', [['left', '左へ開く'], ['right', '右へ開く']], d.pull, !d.pull)}</div>` : ''}
     ${c === 'open' ? `<div class="fld"><label>幅</label>${seg('d.full', [['false', '数字で入れる'], ['true', '壁いっぱい（両側の角まで）']], d.full ? 'true' : 'false')}
-      ${d.full ? `<div class="hint">幅は、壁の長さ${d.side && wlen(r, d.side) ? ` ${fmt(wlen(r, d.side))}` : ''}（自動）。寄り寸法は要りません。</div>` : ''}</div>` : ''}
+      ${d.full ? `<div class="hint">幅は、壁の内法${d.side && wlen(r, d.side) ? ` ${fmt(wlen(r, d.side))}` : ''}（自動）。寄り寸法は要りません。</div>` : ''}</div>` : ''}
     ${d.full ? '' : `<div class="fld"><label>W（幅）${c === 'window' ? '　内のり' : ''}</label><div class="row">${inp('d.w', d.w, '', !d.w)}<span class="unit">mm</span></div></div>`}
     <div class="fld"><label>H（高さ）</label><div class="row">${inp('d.h', d.h, '', !d.h)}<span class="unit">mm</span></div></div>
-    ${d.full ? '' : `<div class="fld"><label>寄り寸法（部屋の中からこの壁を見て、角から${CAT[c]}の近い方の端まで）</label>
-      ${seg('d.from', [['left', '左の角から'], ['right', '右の角から']], d.from)}
+    ${d.full ? '' : `<div class="fld"><label>寄り寸法（部屋の中からこの壁を見て、${isShin(r) ? '通り芯（壁の真ん中）' : '角'}から${CAT[c]}の近い方の端まで）</label>
+      ${seg('d.from', isShin(r) ? [['left', '左の通り芯から'], ['right', '右の通り芯から']] : [['left', '左の角から'], ['right', '右の角から']], d.from)}
       <div class="row" style="margin-top:8px">${inp('d.dist', d.dist, '', !d.dist || d.approx)}<span class="unit">mm</span><span class="unit" id="d_approx" style="color:#d32f2f">${d.approx ? 'だいたいの数字です' : ''}</span></div></div>`}
     ${c === 'window' ? `<div class="fld"><label>床から窓の下までの高さ</label><div class="row">${inp('d.sill', d.sill, '', !d.sill)}<span class="unit">mm</span></div></div>` : ''}
     ${c === 'open' ? `<div class="fld"><label>床から開口の下までの高さ（腰がある開口だけ。床までの開口は空のまま）</label><div class="row">${inp('d.sill', d.sill)}<span class="unit">mm</span></div></div>
@@ -849,7 +871,7 @@ $('#side').addEventListener('click', e => {
   else if (a === 'settings') sel = {t: 'site'};
   else if (a === 'room') { const rr = room(v); if (rr.floor !== floor) { floor = rr.floor; fit(); } sel = {t: 'room', id: v}; }
   else if (a === 'addroom') {
-    const nr = {id: uid(), floor, name: '', top: (D.rooms.filter(x => x.floor === floor).slice(-1)[0] || {}).top || '北', x: null, y: null, ceiling: null, openings: []};
+    const nr = {id: uid(), floor, dim: D.settings.dim === 'shin' ? 'shin' : 'in', name: '', top: (D.rooms.filter(x => x.floor === floor).slice(-1)[0] || {}).top || '北', x: null, y: null, ceiling: null, openings: []};
     change(() => D.rooms.push(nr)); sel = {t: 'room', id: nr.id}; fit();
   }
   else if (a === 'r.floor') { change(() => { if (r.floor !== +v) delete r.pos; r.floor = +v; }); floor = +v; fit(); }
@@ -887,6 +909,8 @@ $('#side').addEventListener('click', e => {
   }
   else if (a === 's.pillar') change(() => { D.settings.pillar = v; if (PILLAR[v]) D.settings.wall_t = PILLAR[v][1]; });
   else if (a === 's.module') change(() => D.settings.module = +v);
+  else if (a === 's.dim') change(() => D.settings.dim = v);
+  else if (a === 'r.dim') change(() => r.dim = v);
   else if (a === 'gsave') { saveDrive(); return; }
   else if (a === 'export') { exportFile(); return; }
   refresh();
@@ -920,7 +944,7 @@ $('#side').addEventListener('input', e => {
     $('#r_addname').innerHTML = r.name && !names.includes(r.name) ? `<button data-a="r.addname" style="font-size:15px;min-height:40px;margin-top:6px">「${esc(r.name)}」をボタンに足す</button>` : '';
   } else {
     r[k.slice(2)] = num(val); e.target.classList.toggle('miss', !num(val));
-    $('#r_area').textContent = r.x && r.y ? areaS(areaT(r)) : '—';
+    $('#r_area').innerHTML = areaHTML(r);
   }
   draw();
 });
