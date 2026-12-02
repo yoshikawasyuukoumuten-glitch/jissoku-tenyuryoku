@@ -91,7 +91,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/02-2';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/02-3';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -300,28 +300,39 @@ function joinsOf(pl) {                   // くっついている壁：部屋 p 
 const SNAPK = 'jissoku2:snap';
 const snapSteps = () => D.settings.module === 1000 ? [1000, 500, 250, 0] : [910, 455, 303, 0];
 const snapIdx = () => { const v = +localStorage.getItem(SNAPK); return v >= 0 && v <= 3 && localStorage.getItem(SNAPK) != null ? v : 1; };
-function snapPos(p, cx, cy) {            // 動かしている部屋を、近くの部屋の壁に吸い付ける（間に壁厚）
-  const t = T(), tol = 30 / V.s, X = p.X, Y = p.Y, st = snapSteps()[snapIdx()];
-  let best = null;
-  for (const q of PL) {
-    if (q.r.id === p.r.id) continue;
-    const cand = [];
-    if (cy < q.oy + q.Y + tol && cy + Y > q.oy - tol) cand.push({ax: 'x', v: q.ox + q.X + t}, {ax: 'x', v: q.ox - t - X});
-    if (cx < q.ox + q.X + tol && cx + X > q.ox - tol) cand.push({ax: 'y', v: q.oy + q.Y + t}, {ax: 'y', v: q.oy - t - Y});
-    for (const c of cand) { const d = Math.abs((c.ax === 'x' ? cx : cy) - c.v); if (d < tol && (!best || d < best.d)) best = {...c, d, q}; }
-  }
-  if (!best) return {x: Math.round(cx), y: Math.round(cy)};
-  const q = best.q;
-  if (q.r.top !== p.r.top) return {x: Math.round(cx), y: Math.round(cy), bad: q};
-  // 壁にそった向き：端どうしをそろえる。または目盛り（910・455・303 など）ごとに止める
-  const along = (cur, q0, qL, mL) => {
-    const cs = [q0, q0 + qL - mL];
-    if (st) { const k = Math.round((cur - q0) / st); for (const kk of [k - 1, k, k + 1]) cs.push(q0 + kk * st); }
-    let bv = null; for (const c of cs) if (Math.abs(c - cur) < tol && (bv == null || Math.abs(c - cur) < Math.abs(bv - cur))) bv = c;
-    return Math.round(bv == null ? cur : bv);
+function snapPos(p, cx, cy) {            // 動かしている部屋の壁の真ん中の線（通り芯）を、近くの部屋の壁の真ん中の線に吸い付ける
+  // 真ん中の線がそろう → 隣どうしなら壁1枚（壁厚）をはさんでくっつく。同じ並びなら外の面がそろう。
+  // 近くに線が無ければ、目盛り（910・455・303 など）の線（その階で初めに置いた部屋の壁の真ん中から数える）に止める。
+  const t = T(), h = t / 2, tol = 30 / V.s, st = snapSteps()[snapIdx()];
+  const others = PL.filter(q => q.r.id !== p.r.id);
+  let bad = null;
+  const g0 = others.find(q => q.r.pos && q.r.top === p.r.top), G = g0 ? {x: g0.ox - h, y: g0.oy - h} : null;
+  const near = (q, ax) => ax === 'x' ? (cy - t < q.oy + q.Y + t + tol && cy + p.Y + t > q.oy - t - tol)
+                                     : (cx - t < q.ox + q.X + t + tol && cx + p.X + t > q.ox - t - tol);
+  const axis = (ax, cur, size) => {
+    const mine = [-h, size + h];          // この部屋の壁の真ん中の線（内のりの左上の角から測る）
+    let best = null;                      // 真横・真上下にある部屋（向かい合う）を先に。ななめの部屋の線は、その次
+    for (const q of others) {
+      if (!near(q, ax)) continue;
+      const qo = ax === 'x' ? q.ox : q.oy, qs = ax === 'x' ? q.X : q.Y;
+      const face = ax === 'x' ? (cy < q.oy + q.Y && cy + p.Y > q.oy) : (cx < q.ox + q.X && cx + p.X > q.ox);
+      for (const L of [qo - h, qo + qs + h]) for (const m of mine) {
+        const v = L - m, d = Math.abs(v - cur);
+        if (d >= tol) continue;
+        if (q.r.top !== p.r.top) { if (!bad || d < bad.d) bad = {q, d}; continue; }
+        const sc = d + (face ? 0 : tol);
+        if (!best || sc < best.sc) best = {v, sc};
+      }
+    }
+    if (best) return Math.round(best.v);
+    if (st && G) {
+      let bg = null;
+      for (const m of mine) { const k = Math.round((cur + m - G[ax]) / st), v = G[ax] + k * st - m, d = Math.abs(v - cur); if (d < tol && (!bg || d < bg.d)) bg = {v, d}; }
+      if (bg) return Math.round(bg.v);
+    }
+    return Math.round(cur);
   };
-  if (best.ax === 'x') return {x: Math.round(best.v), y: along(cy, q.oy, q.Y, Y), q};
-  return {x: along(cx, q.ox, q.X, X), y: Math.round(best.v), q};
+  return {x: axis('x', cx, p.X), y: axis('y', cy, p.Y), bad: bad && bad.q};
 }
 function rot90(r) {                      // 図を右に90°回す（実物は同じ。壁の方角・寄り寸法の左右はそのまま）
   const map = {l: 't', t: 'r', r: 'b', b: 'l'}, nt = wname(r, 'l');
@@ -564,9 +575,10 @@ function endDrag() {                     // 部屋を動かし終わった：「
   const res = gest.res, before = gest.before; gest = {m: 'done'};
   if (before !== JSON.stringify(D)) { hist.push(before); if (hist.length > 100) hist.shift(); dirty = true; }
   refresh();
-  if (res) {
-    if (res.q) toast(`${res.q.r.name || '部屋'}にくっつきました（間に壁厚 ${T()}）`);
-    else if (res.bad) toast(`「${res.bad.r.name || '部屋'}」とは図の上の向きがちがうので、くっつきません。右の「図を右に90°回す」で向きをそろえてください`);
+  const jn = joinsOf(placed(floor))[sel && sel.id] || {}, names = [...new Set(Object.values(jn).flat().map(j => j.q.r.name || '部屋'))];
+  if (names.length) toast(`${names.join('・')}にくっつきました（壁の真ん中どうし。間に壁厚 ${T()}）`);
+  else if (res) {
+    if (res.bad) toast(`「${res.bad.r.name || '部屋'}」とは図の上の向きがちがうので、くっつきません。右の「図を右に90°回す」で向きをそろえてください`);
   }
 }
 svg.addEventListener('wheel', e => {
@@ -651,6 +663,19 @@ function checks(onlyRoom) {               // 測り忘れ・おかしい所
   // くっついた部屋の間の壁に、両方の部屋から扉・窓が入っていないか（間の扉は、どちらか一方の部屋にだけ入れる）
   const t = T();
   for (const f of [1, 2, 3]) {
+    const pf = placed(f);                 // 壁が重なっている部屋（壁が厚く見える）
+    for (let i = 0; i < pf.length; i++) for (let j = i + 1; j < pf.length; j++) {
+      const a = pf[i], b = pf[j];
+      const ov = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0) > 1;
+      const hitIn = (m, n) => ov(m.ox, m.ox + m.X, n.ox - t, n.ox + n.X + t) && ov(m.oy, m.oy + m.Y, n.oy - t, n.oy + n.Y + t);
+      if (onlyRoom && onlyRoom !== a.r.id && onlyRoom !== b.r.id) continue;
+      const nm = `${f}階 ${a.r.name || '部屋'}と${b.r.name || '部屋'}`;
+      if (hitIn(a, b) || hitIn(b, a)) { res.push([`room:${b.r.id}`, `${nm}：壁が重なっています（壁が厚く見えます）。どちらかを動かして、くっつけ直してください`]); continue; }
+      // 間の壁の厚さが、壁厚とちがう（壁が2枚ならんでいる など）
+      const gx = Math.max(b.ox - (a.ox + a.X), a.ox - (b.ox + b.X)), gy = Math.max(b.oy - (a.oy + a.Y), a.oy - (b.oy + b.Y));
+      const g = ov(a.oy, a.oy + a.Y, b.oy, b.oy + b.Y) ? gx : ov(a.ox, a.ox + a.X, b.ox, b.ox + b.X) ? gy : null;
+      if (g != null && g > 0 && g < 2 * t + 1 && Math.abs(g - t) > 1) res.push([`room:${b.r.id}`, `${nm}：間の壁の厚さが ${fmt(g)} になっています（壁厚は ${t}）。どちらかを動かして、くっつけ直してください`]);
+    }
     for (const [p, q] of joinsOf(placed(f))._bad) {
       if (onlyRoom && onlyRoom !== p.r.id && onlyRoom !== q.r.id) continue;
       res.push([`room:${p.r.id}`, `${f}階 ${p.r.name || '部屋'}と${q.r.name || '部屋'}：くっついていますが、図の上の向きがちがいます（${p.r.top}と${q.r.top}）。「図を右に90°回す」でそろえてください`]);
@@ -714,7 +739,7 @@ function setHTML() {
       ${s.pillar === 'other' ? `<div class="row" style="margin-top:8px">${inp('s.wall', s.wall_t, '壁厚')}<span class="unit">mm</span></div>` : ''}
       <div class="hint">変えると、この現場の部屋の壁が全部その厚みになります。</div></div>
     <div class="fld"><label>目盛り（モジュール）</label>${seg('s.module', [[910, '910（尺）'], [1000, '1,000（メーター）']], s.module)}
-      <div class="hint">部屋どうしをくっつけるときの吸い付きの目盛りに使います（通り芯は後の段で作ります）。</div></div>
+      <div class="hint">部屋どうしをくっつけるときの吸い付きの目盛り（壁の真ん中の線で数える）に使います。通り芯の記号と芯々寸法は、後の段で作ります。</div></div>
     <div class="hint">壁厚を変えたときは、くっつけた部屋を動かして、くっつけ直してください。</div>`;
 }
 function roomHTML(r) {
@@ -750,8 +775,8 @@ const jsign = {};                        // ずれが 0 の時に、どちらへ
 function joinHTML(r) {                   // 部屋の置き場所（くっつける）
   const pl = placed(r.floor), p = pl.find(q => q.r.id === r.id), jn = joinsOf(pl)[r.id], st = snapSteps();
   let h = `<h3>部屋をくっつける</h3>
-    <div class="hint">この部屋を選んだまま、<b>図のこの部屋の中を指で動かす</b>と、部屋が動きます。隣の部屋に近づけると、間に壁厚 ${T()} をはさんでくっつきます。</div>
-    <div class="fld"><label>吸い付きの目盛り（壁にそった向き）</label>${seg('snap', st.map((v, i) => [i, v ? fmt(v) : '端だけ']), snapIdx())}</div>`;
+    <div class="hint">この部屋を選んだまま、<b>図のこの部屋の中を指で動かす</b>と、部屋が動きます。隣の部屋に近づけると、<b>壁の真ん中の線（通り芯）どうし</b>が吸い付いて、壁1枚（壁厚 ${T()}）をはさんでくっつきます。</div>
+    <div class="fld"><label>吸い付きの目盛り（近くに壁が無い所。壁の真ん中の線で数える）</label>${seg('snap', st.map((v, i) => [i, v ? fmt(v) : 'なし']), snapIdx())}</div>`;
   for (const side of SIDES) for (const j of jn[side]) {
     const q = j.q, vert = side === 'r' || side === 'l', ax = vert ? 'y' : 'x';
     const off = vert ? p.oy - q.oy : p.ox - q.ox, key = `${r.id}.${q.r.id}.${ax}`;
