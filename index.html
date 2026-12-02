@@ -91,7 +91,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/02-6';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/02-7';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -114,6 +114,12 @@ function toast(t) { const el = $('#toast'); el.textContent = t; el.style.opacity
 
 // ---------- 選択肢（あとで足せるように、ここに並べておく） ----------
 const ROOM_NAMES = ['LDK', '洋室', '和室', 'トイレ', '洗面所', '浴室', '事務所', '店舗'];
+// 仕上げ（決定事項 5.）。「その他」で書いたものは「ボタンに足す」で、この iPad の中に足せる
+const FIN = {floor: ['フローリング', 'モルタル', 'タイル', '塩ビシート', 'クッションフロア', '畳', 'タイルカーペット'],
+  wall: ['クロス', '塗装', '左官', 'タイル', '板張り'],
+  ceil: ['クロス', '塗装', '左官', '板張り', '化粧石膏ボード', '岩綿吸音板']};
+const FINL = {floor: '床', wall: '壁', ceil: '天井'};
+const HABA = ['木製', 'ソフト巾木', 'その他'], MAWARI = ['木製', '塩ビ', 'その他'];
 const DOORS = ['片開きドア', '片引き戸', '引き違い戸', '両開きドア', '折れ戸', '引込み戸'];
 const WINDOWS = ['引き違い', '横すべり出し', '縦すべり出し', 'FIX', '上げ下げ', '内倒し', '玄関扉 片開き', '玄関扉 片引き'];   // 玄関扉はサッシなので窓に入れる
 const SHORT = {'片開きドア': '片開き', '片引き戸': '片引き', '引き違い戸': '引違戸', '両開きドア': '両開き', '折れ戸': '折れ戸', '引込み戸': '引込み',
@@ -135,6 +141,8 @@ const needPull = o => (o.cat === 'door' && (o.type === '片引き戸' || o.type 
 //   approx（触った所のだいたいの数字のまま）, w, h, sill（床から下端まで）, hinge, swing:'in'|'out', pull, frame:true|false,
 //   full:true（開口だけ。壁いっぱい＝両側の角まで。このときは w・dist・from を持たない）,
 //   center:true（壁の真ん中に付ける。このときは dist・from を持たない）}
+// 部屋の fin（仕上げ）= {floor, wall, ceil, walls:{'北':'タイル' …（部屋と違う壁だけ。方角で覚える）},
+//   haba:{on:true|false, type, h}（巾木）, mawari:{on, type, h}（廻り縁）}
 // 部屋の pos = {x, y}：その階の図の中の、内のりの左上の角（mm）。動かした（くっつけた）部屋だけ持つ。無い部屋は横に並べる。
 // 寄り寸法の左右は「部屋の中に立って、その壁を見たとき」。
 let D = null, floor = 1, sel = null, hist = [], dirty = false, drv = null, V = {x: 0, y: 0, s: 0.1}, PL = [];
@@ -199,6 +207,18 @@ function localSites() {
     try { const v = JSON.parse(localStorage.getItem(k)); out.push({k, v}); } catch (e) {}
   }
   return out.sort((a, b) => b.v.ts - a.v.ts);
+}
+const customFin = k => { try { return JSON.parse(localStorage.getItem('jissoku2:fin:' + k) || '[]'); } catch (e) { return []; } };
+const finList = k => [...FIN[k], ...customFin(k)];
+function finMiss(r) {                    // 仕上げの入れ忘れ
+  const f = r.fin || {}, m = [];
+  for (const k of ['floor', 'wall', 'ceil']) if (!f[k]) m.push(FINL[k]);
+  for (const [k, l] of [['haba', '巾木'], ['mawari', '廻り縁']]) {
+    const b = f[k] || {};
+    if (b.on == null) m.push(`${l}のあり・なし`);
+    else if (b.on) { if (!b.type) m.push(`${l}の種類`); if (!b.h) m.push(`${l}の高さ`); }
+  }
+  return m;
 }
 function customNames() { try { return JSON.parse(localStorage.getItem('jissoku2:names') || '[]'); } catch (e) { return []; } }
 
@@ -417,6 +437,7 @@ function opsOf(r) {                      // 入力中の扉・窓は、入力中
   return ops;
 }
 const OPP = {t: 'b', b: 't', l: 'r', r: 'l'};
+const wlab = (r, side) => { const d = wname(r, side), w = ((r.fin || {}).walls || {})[d]; return w ? `${d} ${w}` : d; };   // 壁の名前（違う仕上げの壁は、その仕上げも）
 function drawRoom(p) {
   const r = p.r, t = T(), ops = opsOf(r), jn = JN[r.id] || {t: [], r: [], b: [], l: []};
   // くっついた壁は、寸法と壁の名前を部屋の内側に描く。そのぶん扉・窓の名前を内側へずらす
@@ -448,14 +469,14 @@ function drawRoom(p) {
       const n1 = 22 / V.s, n2 = (sps.length ? 52 : 22) / V.s;
       if (sps.length && L) chain(g, L, sps, n1, rot, true, sh);
       if (jn[OPP[side]].length) dim(g, -h, g.L + h, n2, cc, ccc, rot, true);
-      tx(at(g, g.L * 0.5, (22 + 30 * rows[side] + (rows[side] ? 4 : 0)) / V.s), wname(r, side), fpx(120, 12, 16), '#1565c0', rot, 'font-weight="bold" opacity="0.8"');
+      tx(at(g, g.L * 0.5, (22 + 30 * rows[side] + (rows[side] ? 4 : 0)) / V.s), wlab(r, side), fpx(120, 12, 16), '#1565c0', rot, 'font-weight="bold" opacity="0.8"');
       continue;
     }
     const d1 = -t - 30 / V.s, d2 = -t - (sps.length ? 62 : 30) / V.s;
     if (sps.length && L) chain(g, L, sps, d1, rot, false, sh);
     dim(g, -h, g.L + h, d2, L ? cc : (side === 't' || side === 'b' ? 'X がまだ' : 'Y がまだ'), ccc, rot);
     // 壁の名前（北・東…）
-    tx(at(g, g.L / 2, d2 - 32 / V.s), wname(r, side), fpx(120, 12, 16), '#1565c0', rot, 'font-weight="bold"');
+    tx(at(g, g.L / 2, d2 - 32 / V.s), wlab(r, side), fpx(120, 12, 16), '#1565c0', rot, 'font-weight="bold"');
   }
   // 部屋名・面積・天井高
   const cx = p.ox + p.X / 2, cy = p.oy + p.Y / 2, f1 = fpx(220, 13, 26), f2 = fpx(160, 11, 19);
@@ -463,6 +484,7 @@ function drawRoom(p) {
   tx([cx, cy + f2 * 0.3 / V.s], p.ph ? 'X・Y がまだ' : areaS(areaT(r)), f2, p.ph ? '#d32f2f' : '#111');
   if (!p.ph) tx([cx, cy + f2 * 1.45 / V.s], `内法 ${fmt(p.X)}×${fmt(p.Y)}　${areaS(areaI(r))}`, f2 * 0.72, isShin(r) ? '#78909c' : '#455a64');
   tx([cx, cy + f2 * (p.ph ? 1.5 : 2.5) / V.s], r.ceiling ? `天井 ${fmt(r.ceiling)}` : '天井高がまだ', f2 * 0.85, r.ceiling ? '#455a64' : '#d32f2f');
+  { const fi = r.fin || {}; if (fi.floor || fi.wall || fi.ceil) tx([cx, cy + f2 * (p.ph ? 2.5 : 3.5) / V.s], `床 ${fi.floor || '?'}・壁 ${fi.wall || '?'}・天井 ${fi.ceil || '?'}`, f2 * 0.72, '#6d4c41'); }
   // 北の向き（部屋ごと）
   const ns = SIDES[(4 - DIRS.indexOf(r.top)) % 4], gn = geo(p, ns), mid = at(gn, gn.L / 2, 0);
   const ctr = [cx, cy], u = [mid[0] - cx, mid[1] - cy], ul = Math.hypot(u[0], u[1]) || 1, uu = [u[0] / ul, u[1] / ul];
@@ -665,6 +687,7 @@ function checks(onlyRoom) {               // 測り忘れ・おかしい所
     if (!r.name) res.push([go, `${nm}：部屋名がまだ`]);
     if (!r.x || !r.y) res.push([go, `${nm}：X・Y がまだ`]);
     if (!r.ceiling) res.push([go, `${nm}：天井高がまだ`]);
+    { const fm = finMiss(r); if (fm.length) res.push([go, `${nm}：仕上げがまだ（${fm.join('・')}）`]); }
     for (const o of r.openings) {
       const on = `${nm} ${wname(r, o.side)}の${CAT[o.cat]}`, g2 = `op:${r.id}:${o.id}`, miss = [];
       if (!o.w && !o.full) miss.push('W'); if (!o.h) miss.push('H'); if (!o.dist && !o.full && !o.center) miss.push('寄り寸法');
@@ -790,6 +813,7 @@ function roomHTML(r) {
     <div class="fld"><label>Y（図の縦の長さ。${isShin(r) ? '通り芯の間隔' : '内法'}）</label><div class="row">${inp('r.y', r.y, '', !r.y)}<span class="unit">mm</span></div></div>
     <div class="fld"><label>天井高</label><div class="row">${inp('r.ceiling', r.ceiling, '', !r.ceiling)}<span class="unit">mm</span></div></div>
     <div class="fld"><label>床面積（通り芯で）</label><div class="big" id="r_area">${areaHTML(r)}</div></div>
+    ${finHTML(r)}
     <h3>扉・窓・開口</h3>
     <div class="hint">下のボタンか、図の壁を触って足します。</div>
     <div class="btns" style="margin-top:4px"><button data-a="addop" data-v="door">＋ 扉</button><button data-a="addop" data-v="window">＋ 窓</button><button data-a="addop" data-v="open">＋ 開口</button></div>
@@ -798,6 +822,32 @@ function roomHTML(r) {
     <h3>この部屋の測り忘れ</h3>${chkHTML(checks(r.id))}
     <div class="btns" style="margin-top:24px"><button data-a="r.copy">この部屋をコピーする</button><button class="dan" data-a="r.del">この部屋を消す</button></div>
     <div class="hint">コピーは、大きさ・向き・天井高・扉・窓・開口まで同じ部屋を、横に足します。名前は番号つき（洋室 → 洋室2）。指で動かしてくっつけます。</div>`;
+}
+function finField(r, k) {                // 床・壁・天井の1つ分（ボタン＋その他を書く欄＋ボタンに足す）
+  const cur = (r.fin || {})[k], list = finList(k), custom = cur && !list.includes(cur);
+  return `<div class="fld"><label>${FINL[k]}${k === 'wall' ? '（部屋の壁ぜんぶ）' : ''}</label>${seg('f.' + k, list.map(n => [n, esc(n)]), cur, !cur)}
+    <div class="row" style="margin-top:6px"><input class="txt" data-k="f.${k}" value="${custom ? esc(cur) : ''}" placeholder="その他は、ここに書く" style="flex:1;width:auto"></div>
+    <div id="fadd_${k}">${custom ? `<button data-a="f.add" data-v="${k}" style="font-size:15px;min-height:40px;margin-top:6px">「${esc(cur)}」をボタンに足す</button>` : ''}</div></div>`;
+}
+function finHTML(r) {                    // 仕上げ（決定事項 5.）
+  const f = r.fin || {}, list = finList('wall'), opt = (v, l, cur) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`;
+  let walls = '';
+  for (const dir of SIDES.map(s => wname(r, s)).sort((a, b) => DIRS.indexOf(a) - DIRS.indexOf(b))) {
+    const cur = (f.walls || {})[dir] || '', items = list.includes(cur) || !cur ? list : [...list, cur];
+    walls += `<div class="row" style="margin:4px 0"><span style="width:60px;font-size:16px">${dir}の壁</span>
+      <select data-k="f.w.${dir}" style="font:inherit;font-size:17px;padding:6px;border-radius:8px;border:1px solid #90a4ae;flex:1">${opt('', '部屋の壁と同じ', cur)}${items.map(n => opt(n, n, cur)).join('')}</select></div>`;
+  }
+  const band = (k, l, types) => {
+    const b = f[k] || {};
+    return `<div class="fld"><label>${l}</label>${seg(`f.${k}.on`, [['true', 'あり'], ['false', 'なし']], b.on == null ? '' : String(b.on), b.on == null)}
+      ${b.on ? `<div style="margin-top:6px">${seg(`f.${k}.type`, types.map(n => [n, n]), b.type, !b.type)}</div>
+      <div class="row" style="margin-top:6px"><span class="unit">高さ</span>${inp(`f.${k}.h`, b.h, '', !b.h)}<span class="unit">mm</span></div>` : ''}</div>`;
+  };
+  return `<h3>仕上げ</h3>
+    <div class="btns" style="margin-top:0"><button data-a="f.prev" style="font-size:15px;min-height:40px">前の部屋と同じにする</button></div>
+    ${finField(r, 'floor')}${finField(r, 'wall')}
+    <div class="fld"><label>違う壁だけ（部屋の壁と違う仕上げの壁）</label>${walls}</div>
+    ${finField(r, 'ceil')}${band('haba', '巾木', HABA)}${band('mawari', '廻り縁', MAWARI)}`;
 }
 const jsign = {};                        // ずれが 0 の時に、どちらへずらすか（押したボタン）を覚えておく
 function joinHTML(r) {                   // 部屋の置き場所（くっつける）
@@ -902,6 +952,18 @@ $('#side').addEventListener('click', e => {
     change(() => { freezeFloor(r.floor); const cur = r.pos[ax] - q.pos[ax]; r.pos[ax] = q.pos[ax] + (+sg) * Math.abs(cur); });
   }
   else if (a === 'r.name') change(() => r.name = v);
+  else if (a === 'f.floor' || a === 'f.wall' || a === 'f.ceil') change(() => { r.fin = r.fin || {}; r.fin[a.slice(2)] = v; });
+  else if (a === 'f.add') { const k = v, cur = (r.fin || {})[k], cn = customFin(k); if (cur && !cn.includes(cur)) { cn.push(cur); localStorage.setItem('jissoku2:fin:' + k, JSON.stringify(cn)); } toast(`「${cur}」をボタンに足しました`); }
+  else if (/^f\.(haba|mawari)\.(on|type)$/.test(a)) {
+    const [, k, f2] = a.split('.');
+    change(() => { r.fin = r.fin || {}; const b = r.fin[k] = r.fin[k] || {};
+      if (f2 === 'on') { b.on = v === 'true'; if (b.on && k === 'haba' && !b.h) b.h = 60; } else b.type = v; });
+  }
+  else if (a === 'f.prev') {
+    const rs = D.rooms.filter(x => x.floor === r.floor), i = rs.indexOf(r), prev = rs.slice(0, i).reverse().find(x => x.fin);
+    if (!prev) { toast('同じ階の前の部屋に、仕上げが入っていません'); return; }
+    change(() => r.fin = clone(prev.fin)); toast(`「${prev.name || '部屋'}」と同じ仕上げにしました`);
+  }
   else if (a === 'r.addname') { const cn = customNames(); if (!cn.includes(r.name)) { cn.push(r.name); localStorage.setItem('jissoku2:names', JSON.stringify(cn)); } toast(`「${r.name}」をボタンに足しました`); }
   else if (a === 'r.top') change(() => r.top = v);
   else if (a === 'r.del') { if (!confirm(`「${r.name || '部屋'}」を消しますか？（「元に戻す」で戻せます）`)) return; change(() => D.rooms = D.rooms.filter(x => x !== r)); sel = null; fit(); }
@@ -954,6 +1016,19 @@ $('#side').addEventListener('input', e => {
     freezeFloor(r.floor);
     const cur = r.pos[ax] - q.pos[ax], sg = cur ? Math.sign(cur) : (jsign[key] || 1);
     r.pos[ax] = q.pos[ax] + sg * n; jsign[key] = sg;
+    draw(); return;
+  }
+  if (k.startsWith('f.')) {
+    r.fin = r.fin || {};
+    const parts = k.split('.');
+    if (parts[1] === 'w') { r.fin.walls = r.fin.walls || {}; if (val) r.fin.walls[parts[2]] = val; else delete r.fin.walls[parts[2]]; }
+    else if (parts.length === 3) { const b = r.fin[parts[1]] = r.fin[parts[1]] || {}; b.h = num(val); e.target.classList.toggle('miss', !b.h); }
+    else {
+      const fk = parts[1], v2 = val.trim();
+      if (v2) r.fin[fk] = v2; else if (!finList(fk).includes(r.fin[fk])) delete r.fin[fk];
+      document.querySelectorAll(`[data-a="f.${fk}"]`).forEach(b => b.classList.toggle('on', b.dataset.v === r.fin[fk]));
+      $('#fadd_' + fk).innerHTML = v2 && !finList(fk).includes(v2) ? `<button data-a="f.add" data-v="${fk}" style="font-size:15px;min-height:40px;margin-top:6px">「${esc(v2)}」をボタンに足す</button>` : '';
+    }
     draw(); return;
   }
   if (k === 'r.name') {
