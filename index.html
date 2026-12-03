@@ -92,7 +92,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/03-5';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/03-6';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -292,10 +292,11 @@ const areaHTML = r => areaT(r) ? `${areaS(areaT(r))}　<small style="font-size:1
 const areaS = t => t == null ? '' : (t / 10).toFixed(1) + '㎡';
 
 const opH = (r, o) => o.hfull ? (r && r.ceiling ? r.ceiling - (o.sill || 0) : null) : o.h;   // 開口の高さ。天井いっぱいは 天井高−床から開口の下（2026-12-03 信明さん）
+const opSill = (r, o) => o.sfull ? (r && r.ceiling && o.h ? r.ceiling - o.h : null) : o.sill;   // 窓の床から下端。天井いっぱい（窓の上が天井まで）は 天井高−H（2026-12-03 信明さん）
 function opText(o, r) {
   let s = SHORT[o.type] || o.type || CAT[o.cat];
   s += ` ${o.full ? '壁いっぱい' : o.w ? fmt(o.w) : 'W?'}×${opH(r, o) ? fmt(opH(r, o)) : 'H?'}${o.hfull ? '（天井いっぱい）' : ''}`;
-  if (needSill(o)) s += ` 床から${o.sill ? fmt(o.sill) : '?'}`;
+  if (needSill(o)) s += ` 床から${opSill(r, o) ? fmt(opSill(r, o)) : '?'}${o.sfull ? '（天井いっぱい）' : ''}`;
   if (o.cat === 'open' && o.sill) s += ` 床から${fmt(o.sill)}`;
   if (needRun(o) && o.run === 'out') s += ' 向こう側の面';
   return s;
@@ -960,7 +961,7 @@ function drawRoom(p) {
     const rot = wallRot(g);
     const lab = opText(o, r) + (o.approx ? '（位置だいたい）' : '');
     const ln0 = jn[o.side].length ? Math.max(200, (22 + 30 * rows[o.side] + 30) / V.s) : 200;
-    tx(at(g, (sp.s0 + sp.s1) / 2, ln0), lab, fpx(100, 10, 15), (opH(r, o) && (!needSill(o) || o.sill) && !o.approx) ? c : '#d32f2f', rot);
+    tx(at(g, (sp.s0 + sp.s1) / 2, ln0), lab, fpx(100, 10, 15), (opH(r, o) && (!needSill(o) || opSill(r, o)) && !o.approx) ? c : '#d32f2f', rot);
   }
   // 寸法（壁の外側。区切り寸法と全体の寸法）
   for (const side of wallIds(r)) {
@@ -1422,7 +1423,7 @@ function checks(onlyRoom) {               // 測り忘れ・おかしい所
       const on = `${nm} ${wname(r, o.side)}の${CAT[o.cat]}`, g2 = `op:${r.id}:${o.id}`, miss = [];
       if (!o.side || !wallIds(r).includes(o.side)) miss.push('どの壁か');
       if (!o.w && !o.full) miss.push('W'); if (!opH(r, o)) miss.push(o.hfull ? '天井高（天井いっぱいの開口の H）' : 'H'); if (!o.dist && !o.full && !o.center) miss.push('寄り寸法');
-      if (needSill(o) && !o.sill) miss.push('床から窓の下まで');
+      if (needSill(o) && !opSill(r, o)) miss.push(o.sfull ? (r.ceiling ? 'H（天井いっぱいの窓）' : '天井高（天井いっぱいの窓）') : '床から窓の下まで');
       if (needHinge(o) && !o.hinge) miss.push('ちょうつがいの左右');
       if (needSwing(o) && !o.swing) miss.push('内開き・外開き');
       if (needPull(o) && !o.pull) miss.push('開く向き');
@@ -1872,12 +1873,14 @@ function opHTML() {
       ${d.center ? '' : `<div class="fld"><label>寄り寸法（部屋の中からこの壁を見て、${isShin(r) ? '通り芯（壁の真ん中）' : '角'}から${CAT[c]}の近い方の端まで）</label>
       ${seg('d.from', isShin(r) ? [['left', '左の通り芯から'], ['right', '右の通り芯から']] : [['left', '左の角から'], ['right', '右の角から']], d.from)}
       <div class="row" style="margin-top:8px">${inp('d.dist', d.dist, '', !d.dist || d.approx)}<span class="unit">mm</span><span class="unit" id="d_approx" style="color:#d32f2f">${d.approx ? 'だいたいの数字です' : ''}</span></div></div>`}`}
-    ${needSill(d) ? `<div class="fld"><label>床から窓の下までの高さ</label><div class="row">${inp('d.sill', d.sill, '', !d.sill)}<span class="unit">mm</span></div></div>` : ''}
+    ${needSill(d) ? `<div class="fld"><label>窓の高さの位置</label>${seg('d.sfull', [['false', '床から（窓の下まで）'], ['true', '天井いっぱい（窓の上が天井まで）']], d.sfull ? 'true' : 'false')}
+      ${d.sfull ? `<div class="hint" id="d_sfull">${sfullText(r, d)}</div>` : `<div class="row" style="margin-top:8px">${inp('d.sill', d.sill, '', !d.sill)}<span class="unit">mm（床から窓の下まで）</span></div>`}</div>` : ''}
     ${c === 'open' ? `<div class="fld"><label>床から開口の下までの高さ（腰がある開口だけ。床までの開口は空のまま）</label><div class="row">${inp('d.sill', d.sill)}<span class="unit">mm</span></div></div>
       <div class="fld"><label>枠（入口枠・額縁）</label>${seg('d.frame', [['true', 'あり'], ['false', 'なし']], d.frame, d.frame == null)}</div>` : ''}
     <p class="warn" id="d_warn">${esc(opWarn())}</p>
     <div class="btns"><button class="pri" data-a="d.ok">決める</button><button data-a="d.cancel">やめる</button>${sel.isNew ? '' : '<button class="dan" data-a="d.del">消す</button>'}</div>`;
 }
+function sfullText(r, d) { return !r.ceiling ? '<span style="color:#d32f2f">部屋の天井高がまだです</span>' : !d.h ? '床から窓の下は、H を入れると 天井高−H で出ます' : `床から窓の下は 天井高 ${fmt(r.ceiling)} − H ${fmt(d.h)} ＝ ${fmt(opSill(r, d))}（自動。天井高を直すと一緒に変わります）`; }
 function opWarn() {
   const d = sel.draft, r = room(sel.rid), sp = span(r, d), L = wlen(r, d.side), w = [];
   if (sp && L && (sp.s0 < 0 || sp.s1 > L)) w.push(`壁の長さ（${fmt(L)}）をこえています`);
@@ -1894,6 +1897,7 @@ function cleanOp(d) {
   if (o.center) { delete o.dist; delete o.from; delete o.approx; } else delete o.center;
   if (!needHinge(o)) delete o.hinge; if (!needSwing(o)) delete o.swing; if (!needPull(o)) delete o.pull; if (!needRun(o) || o.run !== 'out') delete o.run;
   if (o.cat === 'open' && o.hfull) delete o.h; else delete o.hfull;
+  if (needSill(o) && o.sfull) delete o.sill; else delete o.sfull;
   if (o.cat !== 'open') delete o.frame; if (o.cat === 'door' || isGenkan(o)) delete o.sill;
   if (!o.approx) delete o.approx;
   return o;
@@ -2009,7 +2013,7 @@ $('#side').addEventListener('click', e => {
   else if (a === 'w.add') { const d = newOp(v, sel.side); approxPos(r, sel.side, sel.s, d); sel = {t: 'op', rid: r.id, draft: d, isNew: true}; }
   else if (a === 'op') sel = {t: 'op', rid: r.id, draft: clone(r.openings.find(o => o.id === v)), isNew: false};
   else if (a.startsWith('d.') && a !== 'd.ok' && a !== 'd.cancel' && a !== 'd.del') {
-    const k = a.slice(2); sel.draft[k] = (k === 'frame' || k === 'full' || k === 'center' || k === 'hfull') ? v === 'true' : v;
+    const k = a.slice(2); sel.draft[k] = (k === 'frame' || k === 'full' || k === 'center' || k === 'hfull' || k === 'sfull') ? v === 'true' : v;
   }
   else if (a === 'd.ok') {
     const d = sel.draft;
@@ -2088,6 +2092,7 @@ $('#side').addEventListener('input', e => {
     if (f === 'dist') { sel.draft.approx = false; $('#d_approx').textContent = ''; }
     if (f === 'w' && sel.draft.center) { const sp = span(room(sel.rid), sel.draft); document.querySelectorAll('#side .hint').forEach(el => { if (el.textContent.startsWith('壁の真ん中に付けます')) el.textContent = `壁の真ん中に付けます。寄り寸法は自動${sp ? `（左右とも ${fmt(sp.s0 + edgeOff(room(sel.rid), sel.draft.side)[0])}${isShin(room(sel.rid)) ? '、通り芯から' : '、角から'}）` : '（W を入れると出ます）'}。`; }); }
     e.target.classList.toggle('miss', f !== 'sill' || needSill(sel.draft) ? !sel.draft[f] : false);
+    if (f === 'h' && sel.draft.sfull && $('#d_sfull')) $('#d_sfull').innerHTML = sfullText(room(sel.rid), sel.draft);
     if (f === 'sill' && sel.draft.hfull && $('#d_hfull')) { const r3 = room(sel.rid), hv = opH(r3, sel.draft); $('#d_hfull').textContent = r3.ceiling ? `H は 天井高 ${fmt(r3.ceiling)}${sel.draft.sill ? ` − 床から開口の下 ${fmt(sel.draft.sill)}` : ''} ＝ ${fmt(hv)}（自動。天井高を直すと一緒に変わります）` : ''; }
     $('#d_warn').textContent = opWarn(); draw(); return;
   }
