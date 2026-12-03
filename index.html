@@ -48,6 +48,7 @@ button:disabled{opacity:.35}
 .seg button.on{background:#fff3e0;border:2px solid var(--sel);font-weight:bold}
 .seg.miss button{border-color:var(--miss)}
 .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.voice textarea{width:100%;font-size:18px;padding:8px;border:2px solid #90caf9;border-radius:8px;box-sizing:border-box}
 .tapbox{border:2px solid #ef6c00;border-radius:10px;padding:6px 10px 10px;margin:6px 0 10px;background:#fff8e1}
 .warn{color:var(--miss);font-size:15px;line-height:1.5;min-height:1em;margin:8px 0 0}
 .list button{display:block;width:100%;text-align:left;margin:5px 0;font-size:16px;line-height:1.4}
@@ -92,7 +93,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/03-14';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/03-15';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -696,6 +697,77 @@ function fillRegion(fl, w, exclude, cuts) {   // w：触った所（図の上の
 function fillRoomData(loop) {             // 空いた所の形 → 部屋の pts と置き場所（内法の左上）
   const t = T(), mx = Math.min(...loop.map(v => v[0])), my = Math.min(...loop.map(v => v[1]));
   return {pts: startNW(loop.map(([x, y]) => [x - mx, y - my]), loop.map(() => '')).pts, pos: {x: mx + t / 2, y: my + t / 2}};
+}
+
+// ---------- 声で入れる（2026-12-03 信明さん。決定事項 8.：iPad にもとからある音声入力＝キーボードのマイク。聞き取った中身は確かめてから入れる） ----------
+// 例：「東、窓、引き違い、W1690、H1170、左から455、床から900」「X3640、Y2730、天井2400」
+function kanjiNum(t) {                    // 「千六百九十」→ 1690
+  const D = {'〇': 0, '零': 0, '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9}, U = {'十': 10, '百': 100, '千': 1000};
+  return t.replace(/[〇零一二三四五六七八九十百千万]+/g, w => {
+    let total = 0, sec = 0, cur = 0;
+    for (const ch of w) {
+      if (ch in D) cur = cur * 10 + D[ch];
+      else if (ch in U) { sec += (cur || 1) * U[ch]; cur = 0; }
+      else if (ch === '万') { total += (sec + cur || 1) * 10000; sec = 0; cur = 0; }
+    }
+    return String(total + sec + cur);
+  });
+}
+const VTYPES = [                          // [言い方, 種類, 扉か窓か]（長い言い方から先に）
+  [/玄関(扉|ドア)?の?親子/, '玄関扉 親子', 'window'], [/玄関(扉|ドア)?の?片引/, '玄関扉 片引き', 'window'], [/玄関(扉|ドア)?の?片開/, '玄関扉 片開き', 'window'],
+  [/引き?違い?戸|引違戸/, '引き違い戸', 'door'], [/引き?込み?戸?|ひきこみ/, '引込み戸', 'door'], [/片引き?戸?|かたびき/, '片引き戸', 'door'],
+  [/両開き?|りょうびらき/, '両開きドア', 'door'], [/片開き?|かたびらき/, '片開きドア', 'door'], [/折れ戸|おれど|折戸/, '折れ戸', 'door'],
+  [/引き?違い?|ひきちがい/, '引き違い', 'window'], [/横すべり出し?|横滑り出し?|よこすべり/, '横すべり出し', 'window'], [/縦すべり出し?|縦滑り出し?|たてすべり/, '縦すべり出し', 'window'],
+  [/FIX|フィックス|はめ殺し|嵌め殺し|はめごろし/i, 'FIX', 'window'], [/上げ下げ|あげさげ/, '上げ下げ', 'window'], [/内倒し|うちだおし/, '内倒し', 'window'],
+];
+function voiceParse(r, text) {            // 話した文 → {room:{x,y,ceiling}, op:{…}, notes:[]}
+  let t = kanjiNum(String(text || '').replace(/[０-９Ａ-Ｚａ-ｚ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)))
+    .replace(/[、。，．,\s]/g, ' ').replace(/ミリ|mm|ｍｍ/gi, '').replace(/(\d)\s+(?=\d{3}\b)/g, '$1');
+  t = t.replace(/シーエイチ|シーエッチ|ＣＨ/gi, 'CH').replace(/ダブリュー|ダブル|ダブリュ/g, 'W').replace(/エイチ|エッチ/g, 'H').replace(/エックス/g, 'X').replace(/ワイ/g, 'Y');
+  const out = {room: {}, op: {}, notes: []}, num = re => { const m = t.match(re); return m ? +m[m.length - 1] : null; };
+  // 部屋の大きさ・天井高
+  const X = num(/(?:(?<![A-Za-z])X|横)\s*(\d{3,5})/i), Y = num(/(?:(?<![A-Za-z])Y|縦)\s*(\d{3,5})/i), CH = num(/(?:CH|天井高?さ?)\s*(\d{3,5})/i);
+  if (X) out.room.x = X; if (Y) out.room.y = Y; if (CH) out.room.ceiling = CH;
+  // 扉・窓・開口
+  const o = out.op;
+  for (const [re, ty, cat] of VTYPES) if (re.test(t)) { o.type = ty; o.cat = cat; break; }
+  if (/開口|かいこう/.test(t)) { o.cat = 'open'; o.type = '開口'; }
+  else if (!o.cat && /窓|まど|サッシ/.test(t)) o.cat = 'window';
+  else if (!o.cat && /扉|ドア|とびら/.test(t)) o.cat = 'door';
+  if (o.cat === 'window' && /窓|まど/.test(t) && o.type === '引き違い戸') o.type = '引き違い';
+  const W = num(/(?:(?<![A-Za-z])W|幅|巾)\s*(\d{2,5})/i), H = num(/(?:(?<![A-Za-z])H|高さ)\s*(\d{2,5})/i);
+  if (W) o.w = W; if (H) o.h = H;
+  const fromM = t.match(/(左|右)(?:の(?:角|通り芯|壁))?から\s*(\d{1,5})/); if (fromM) { o.from = fromM[1] === '右' ? 'right' : 'left'; o.dist = +fromM[2]; }
+  if (/真ん中|まんなか|センター|中央/.test(t)) o.center = true;
+  if (/壁いっぱい|かべいっぱい/.test(t)) o.full = true;
+  if (/天井いっぱい/.test(t)) { if (o.cat === 'window') o.sfull = true; else o.hfull = true; }
+  const sill = t.match(/床から\s*(\d{1,5})/); if (sill) o.sill = +sill[1];
+  if (/掃き出し|はきだし/.test(t)) o.sill = 0;
+  const hinge = t.match(/(?:吊り?元|ちょうつがい)\s*(?:は|が)?\s*(左|右)|(左|右)\s*吊り?/); if (hinge) o.hinge = (hinge[1] || hinge[2]) === '右' ? 'right' : 'left';
+  if (/内開き|うちびらき/.test(t)) o.swing = 'in'; if (/外開き|そとびらき/.test(t)) o.swing = 'out';
+  const pull = t.match(/(左|右)(?:へ|に)(?:開く|引く|ひらく)/); if (pull) o.pull = pull[1] === '右' ? 'right' : 'left';
+  if (/枠あり|枠有り/.test(t)) o.frame = true; if (/枠なし|枠無し/.test(t)) o.frame = false;
+  const wm = t.match(/(北|東|南|西)\s*([1-9])?/);
+  if (wm && (o.cat || W || H)) {
+    const ws = wallsSorted(r).map(id => ({id, n: wname(r, id)}));
+    const exact = ws.find(w => w.n === wm[1] + (wm[2] || '')) || (!wm[2] && ws.filter(w => w.n.startsWith(wm[1])).length === 1 ? ws.find(w => w.n.startsWith(wm[1])) : null);
+    if (exact) o.side = exact.id; else out.notes.push(`「${wm[1]}${wm[2] || ''}」の壁が見つかりません（${ws.map(w => w.n).join('・')}）`);
+  }
+  if (!Object.keys(o).length) out.op = null;
+  else if (!o.cat) { out.notes.push('扉・窓・開口のどれか分かりません（「窓」「扉」「開口」と言ってください）'); }
+  if (!Object.keys(out.room).length) out.room = null;
+  return out;
+}
+function voicePreview(r, text) {          // 読み取った中身（確かめる）
+  if (!String(text || '').trim()) return '<span class="hint">話した文がここで読み取られます。</span>';
+  const v = voiceParse(r, text), rows = [];
+  if (v.room) rows.push('部屋：' + [v.room.x && `X ${fmt(v.room.x)}`, v.room.y && `Y ${fmt(v.room.y)}`, v.room.ceiling && `天井高 ${fmt(v.room.ceiling)}`].filter(Boolean).join('・'));
+  if (v.op) { const o = v.op;
+    rows.push(`${o.cat ? CAT[o.cat] : '？'}：` + [o.side ? wname(r, o.side) + 'の壁' : '壁？', o.type && o.type !== '開口' ? o.type : '', o.full ? '壁いっぱい' : o.w ? `W ${fmt(o.w)}` : '', o.hfull ? '天井いっぱい' : o.h ? `H ${fmt(o.h)}` : '',
+      o.center ? '壁の真ん中' : o.dist != null ? `${o.from === 'right' ? '右' : '左'}から ${fmt(o.dist)}` : '', o.sfull ? '窓の上が天井まで' : o.sill != null ? `床から ${fmt(o.sill)}` : '',
+      o.hinge ? `吊元 ${o.hinge === 'right' ? '右' : '左'}` : '', o.swing ? (o.swing === 'in' ? '内開き' : '外開き') : '', o.pull ? `${o.pull === 'right' ? '右' : '左'}へ開く` : '', o.frame != null ? (o.frame ? '枠あり' : '枠なし') : ''].filter(Boolean).join('・')); }
+  if (!v.room && !v.op) rows.push('<span style="color:#d32f2f">読み取れませんでした。例のように話してください。</span>');
+  return rows.map(x => `<div>${x}</div>`).join('') + v.notes.map(n => `<div style="color:#d32f2f">${esc(n)}</div>`).join('');
 }
 
 // ---------- iPad の中に残す ----------
@@ -1759,6 +1831,10 @@ function roomHTML(r) {
   return `<button data-a="home" style="font-size:15px;min-height:40px">← 現場に戻る</button>
     <h2>部屋　${esc(r.name || '')}</h2>
     ${sel && sel.tap ? `<div class="tapbox"><div class="hint">図の触った所（オレンジの丸）に足す</div><div class="btns" style="margin-top:4px"><button class="pri" data-a="tp.add" data-v="post">＋ 独立柱</button><button class="pri" data-a="tp.add" data-v="beam">＋ 梁型</button><button class="pri" data-a="tc.add">＋ 下がり天井</button></div></div>` : ''}
+    <div class="fld voice"><label>声で入れる（下の欄を触って、キーボードのマイク <b>🎤</b> で話す）</label>
+      <textarea data-k="voice" rows="2" placeholder="例：東、窓、引き違い、W1690、H1170、左から455、床から900　／　X3640、Y2730、天井2400">${esc((sel && sel.voice) || '')}</textarea>
+      <div class="hint" id="v_prev">${voicePreview(r, sel && sel.voice)}</div>
+      <div class="btns" style="margin-top:4px"><button class="pri" data-a="v.ok">この中身で入れる</button><button data-a="v.clear">消す</button></div></div>
     <div class="fld"><label>階</label>${seg('r.floor', [[1, '1階'], [2, '2階'], [3, '3階']], r.floor)}</div>
     <div class="fld"><label>部屋名</label>${seg('r.name', names.map(n => [n, esc(n)]), r.name, !r.name)}
       <div class="row" style="margin-top:8px"><input class="txt" data-k="r.name" value="${esc(r.name || '')}" placeholder="ほかの名前は、ここに書く" style="flex:1;width:auto"></div>
@@ -2228,6 +2304,13 @@ $('#side').addEventListener('click', e => {
       for (const r2 of D.rooms) if (r2.floor === floor && r2.pos) r2.pos = {x: r2.pos.x + dx, y: r2.pos.y + dy}; });
     toast(`${floor}階を、階段が${floor - 1}階の階段と重なるように動かしました`);
   }
+  else if (a === 'v.clear') sel.voice = '';
+  else if (a === 'v.ok') {                 // 声で読み取った中身を入れる：部屋の数字はすぐ、扉・窓・開口は入力の画面で確かめてから「決める」
+    const v = voiceParse(r, sel.voice); if (!v.room && !v.op) { toast('読み取れませんでした'); return; }
+    if (v.room) change(() => Object.assign(r, v.room));
+    if (v.op && v.op.cat) { const d = Object.assign(newOp(v.op.cat, v.op.side), v.op); sel = {t: 'op', rid: r.id, draft: d, isNew: true}; toast('中身を確かめて「決める」を押してください'); }
+    else { sel.voice = ''; toast(v.room ? '部屋の数字を入れました' : '扉・窓・開口のどれか分かりませんでした'); }
+  }
   else if (a === 'allsel') { sel = {t: 'all'}; toast(`${floor}階の部屋を全部選びました。図を指で動かすと、全部一緒に動きます`); }
   else if (a === 'fill.cut') { if (!(sel.lines || []).length) { toast('区切れる線がありません'); return; } sel.cutMode = true; }
   else if (a === 'fill.cutoff') sel.cutMode = false;
@@ -2346,6 +2429,7 @@ $('#side').addEventListener('input', e => {
     if ($('#cl_info')) { const si = slopeInfo(room(sel.rid), sel.draft); $('#cl_info').textContent = si && si.sun != null ? `勾配 ${si.sun.toFixed(1)}寸（奥行き ${fmt(si.far)} で ${fmt(sel.draft.h2 - sel.draft.h)} 上がる）` : ''; }
     draw(); return;
   }
+  if (k === 'voice') { sel.voice = val; if ($('#v_prev')) $('#v_prev').innerHTML = voicePreview(room(sel.id), val); return; }
   if (k === 'r.flv') {                     // 床の高さ（低い・高いはボタンで）
     const r2 = room(sel.id), n2 = num(val), sg = flSg(r2) === '-' ? -1 : 1;
     if (n2) r2.fl = sg * n2; else delete r2.fl;
