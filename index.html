@@ -92,7 +92,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/03-10';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/03-11';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -852,6 +852,25 @@ function joinsOf(pl) {                   // くっついている壁：部屋 p 
 const SNAPK = 'jissoku2:snap';
 const snapSteps = () => D.settings.module === 1000 ? [1000, 500, 250, 0] : [910, 455, 303, 0];
 const snapIdx = () => { const v = +localStorage.getItem(SNAPK); return v >= 0 && v <= 3 && localStorage.getItem(SNAPK) != null ? v : 1; };
+// ---------- 下の階を薄く表示・この階をまとめて動かす（2026-12-03 信明さん「1階を薄く表示するのも」「全体を選択できるのも」） ----------
+const LOWK = 'jissoku2:lower';
+const showLower = () => localStorage.getItem(LOWK) !== '0';
+const lowerPL = () => floor > 1 && showLower() ? placed(floor - 1).filter(q => q.r.pos && !q.ph) : [];   // 置き場所を決めた部屋だけ
+const clines = (r, ax) => { const h = T() / 2;   // 縦・横の壁の真ん中の線（部屋の左上から）
+  return [...new Set(wallsLocal(r).filter(w => !w.slant && (ax === 'x' ? Math.abs(w.d[0]) < 0.5 : Math.abs(w.d[1]) < 0.5))
+    .map(w => Math.round((ax === 'x' ? w.A[0] - w.n[0] * h : w.A[1] - w.n[1] * h) * 10) / 10))]; };
+function lowerSnap(ps, dx, dy) {          // 部屋たち ps を (dx, dy) ずらしたとき、下の階の壁の真ん中の線にそろうように直したずらし
+  const low = lowerPL(); if (!low.length) return [dx, dy];
+  const tol = 30 / V.s, out = [dx, dy];
+  for (const [k, ax] of [[0, 'x'], [1, 'y']]) {
+    const L = low.flatMap(q => clines(q.r, ax).map(v => v + (ax === 'x' ? q.ox : q.oy)));
+    let best = null;
+    for (const p of ps) for (const m of clines(p.r, ax)) { const cur = m + (ax === 'x' ? p.ox : p.oy) + out[k];
+      for (const l of L) { const d = l - cur; if (Math.abs(d) < tol && (!best || Math.abs(d) < Math.abs(best))) best = d; } }
+    if (best != null) out[k] = Math.round(out[k] + best);
+  }
+  return out;
+}
 function snapPos(p, cx, cy) {            // 動かしている部屋の壁の真ん中の線（通り芯）を、近くの部屋の壁の真ん中の線に吸い付ける
   // 真ん中の線がそろう → 隣どうしなら壁1枚（壁厚）をはさんでくっつく。同じ並びなら外の面がそろう。
   // 近くに線が無ければ、目盛り（910・455・303 など）の線（その階で初めに置いた部屋の壁の真ん中から数える）に止める。
@@ -879,6 +898,9 @@ function snapPos(p, cx, cy) {            // 動かしている部屋の壁の真
       }
     }
     if (best) return Math.round(best.v);
+    { const low = lowerPL(), L2 = low.flatMap(q => clines(q.r, ax).map(v => v + (ax === 'x' ? q.ox : q.oy)));   // 下の階の壁の真ん中の線（上の階を合わせるとき）
+      let bl = null; for (const L of L2) for (const m of mine) { const v = L - m, d = Math.abs(v - cur); if (d < tol && (!bl || d < bl.d)) bl = {v, d}; }
+      if (bl) return Math.round(bl.v); }
     if (st && G) {
       let bg = null;
       for (const m of mine) { const k = Math.round((cur + m - G[ax]) / st), v = G[ax] + k * st - m, d = Math.abs(v - cur); if (d < tol && (!bg || d < bg.d)) bg = {v, d}; }
@@ -959,7 +981,8 @@ function tx(p, s, px, c = '#111', rot = 0, ex = '') {
 function draw() {
   const fl = $('#floors');
   if (!D) { svg.innerHTML = ''; fl.innerHTML = ''; return; }
-  fl.innerHTML = [1, 2, 3].map(f => { const n = D.rooms.filter(r => r.floor === f).length; return `<button data-f="${f}" class="${f === floor ? 'on' : ''}">${f}階${n ? `（${n}）` : ''}</button>`; }).join('');
+  fl.innerHTML = [1, 2, 3].map(f => { const n = D.rooms.filter(r => r.floor === f).length; return `<button data-f="${f}" class="${f === floor ? 'on' : ''}">${f}階${n ? `（${n}）` : ''}</button>`; }).join('')
+    + (floor > 1 ? `<button data-lower="1" class="${showLower() ? 'on' : ''}" style="font-size:14px">${floor - 1}階を薄く${showLower() ? '　表示中' : ''}</button>` : '');
   out = []; PL = placed(floor); JN = joinsOf(PL);
   if (!PL.length) out.push(`<text x="50%" y="50%" text-anchor="middle" font-size="18" fill="#90a4ae">${floor}階には、まだ部屋がありません。右の「部屋を足す」から</text>`);
   const t = T(), segs = [];
@@ -970,6 +993,10 @@ function draw() {
     if (s1 > s0) segs.push({p, g, s0, s1});
   }
   // 壁：①太い線で全部の壁のふちを描き、②その上を壁の色でぬる → くっついた壁は1枚の壁に見え、外のふちだけ線が残る
+  for (const p of lowerPL()) {            // 下の階を薄く（壁と部屋名だけ。触れない）
+    out.push(`<path d="${ring(p)}" fill="rgba(120,144,156,0.16)" fill-rule="evenodd" stroke="rgba(120,144,156,0.55)" stroke-width="1" stroke-dasharray="5 3"/>`);
+    const [cx, cy] = polyCentroid(innW(p)); tx([cx, cy], p.r.name || '', fpx(130, 10, 14), '#b0bec5');
+  }
   for (const p of PL) if (isSelRoom(p.r)) pg(innW(p), '#fff8e1');
   for (const p of PL) out.push(`<path d="${ring(p)}" fill="none" stroke="${p.ph ? '#90a4ae' : '#111'}" stroke-width="3.2" stroke-linejoin="miter" ${p.ph ? 'stroke-dasharray="6 4"' : ''}/>`);
   for (const p of PL) out.push(`<path d="${ring(p)}" fill="${p.ph ? '#eceff1' : '#cfd8dc'}" fill-rule="evenodd"/>`);
@@ -984,7 +1011,7 @@ function draw() {
   svg.innerHTML = out.join('');
 }
 let JN = {};
-const isSelRoom = r => !!sel && (sel.rid === r.id || (sel.t === 'room' && sel.id === r.id));
+const isSelRoom = r => !!sel && (sel.rid === r.id || (sel.t === 'room' && sel.id === r.id) || (sel.t === 'all' && r.floor === floor));
 function ring(p) {                       // 壁（内法の形と、壁厚ぶん外の形）
   const inn = innW(p), o = offsetPoly(inn, -T()), path = q => 'M' + q.map(v => P(v).join(' ')).join(' L') + ' Z';
   return path(o) + ' ' + path(inn);
@@ -1266,7 +1293,7 @@ function sym(g, o, sp, c) {               // 扉・窓の記号（s：左の角�
 function fit() {
   const rc = svg.getBoundingClientRect();
   if (!D || !rc.width) return;
-  const pl = placed(floor), t = T();
+  const pl = [...placed(floor), ...lowerPL()], t = T();
   if (!pl.length) { V = {x: -500, y: -500, s: 0.1}; return; }
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const p of pl) { x0 = Math.min(x0, p.ox - t); y0 = Math.min(y0, p.oy - t); x1 = Math.max(x1, p.ox + p.X + t); y1 = Math.max(y1, p.oy + p.Y + t); }
@@ -1305,7 +1332,8 @@ svg.addEventListener('pointerdown', e => {
       const p = PL.find(q => q.r.id === sel.id), w = [x / V.s + V.x, y / V.s + V.y];
       if (p && inPoly(w, offsetPoly(innW(p), -T()))) gest.room = {id: p.r.id, ox: p.ox, oy: p.oy};
     }
-    clearTimeout(lpTimer); lpTimer = setTimeout(() => longPress(x, y), 450);
+    if (sel && sel.t === 'all') gest.all = true;   // この階をまとめて動かす
+    else { clearTimeout(lpTimer); lpTimer = setTimeout(() => longPress(x, y), 450); }
   }
   else if (pts.size === 2) {
     clearTimeout(lpTimer); endDrag();
@@ -1318,10 +1346,17 @@ svg.addEventListener('pointermove', e => {
     const [x, y] = rel(e);
     if (gest.m === 'tap' && Math.hypot(x - gest.sx, y - gest.sy) > 10) {
       clearTimeout(lpTimer);
-      if (gest.room) { gest.m = 'drag'; gest.before = JSON.stringify(D); freezeFloor(floor); }
+      if (gest.all) { gest.m = 'dragall'; gest.before = JSON.stringify(D); freezeFloor(floor); gest.start = PL.map(p => ({id: p.r.id, x: p.r.pos.x, y: p.r.pos.y})); }
+      else if (gest.room) { gest.m = 'drag'; gest.before = JSON.stringify(D); freezeFloor(floor); }
       else gest.m = 'pan';
     }
     if (gest.m === 'pan') { V.x = gest.vx - (x - gest.sx) / V.s; V.y = gest.vy - (y - gest.sy) / V.s; draw(); }
+    if (gest.m === 'dragall') {
+      for (const s0 of gest.start) room(s0.id).pos = {x: s0.x, y: s0.y};
+      const ps = placed(floor), [dx, dy] = lowerSnap(ps, Math.round((x - gest.sx) / V.s), Math.round((y - gest.sy) / V.s));
+      for (const s0 of gest.start) room(s0.id).pos = {x: s0.x + dx, y: s0.y + dy};
+      gest.moved = [dx, dy]; draw();
+    }
     if (gest.m === 'drag') {
       const r = room(gest.room.id), p = PL.find(q => q.r.id === r.id);
       const res = snapPos(p, gest.room.ox + (x - gest.sx) / V.s, gest.room.oy + (y - gest.sy) / V.s);
@@ -1339,6 +1374,9 @@ function pend(e) {
   clearTimeout(lpTimer);
   if (gest && gest.m === 'tap' && !gest.lp && pts.size === 1 && e.type === 'pointerup') { const [x, y] = rel(e); onTap(x / V.s + V.x, y / V.s + V.y); }
   if (gest && gest.m === 'drag') endDrag();
+  if (gest && gest.m === 'dragall') { const before = gest.before, mv = gest.moved || [0, 0]; gest = {m: 'done'};
+    if (before !== JSON.stringify(D)) { hist.push(before); if (hist.length > 100) hist.shift(); dirty = true; }
+    refresh(); toast(`${floor}階の部屋を全部、${mv[0] ? `横に ${fmt(Math.abs(mv[0]))}` : ''}${mv[0] && mv[1] ? '・' : ''}${mv[1] ? `縦に ${fmt(Math.abs(mv[1]))}` : ''}${!mv[0] && !mv[1] ? '動かしませんでした' : ' 動かしました'}`); }
   pts.delete(e.pointerId);
   if (gest && gest.m === 'pinch') gest = {m: 'done'};
   if (!pts.size) gest = null;
@@ -1360,6 +1398,8 @@ svg.addEventListener('wheel', e => {
   V.s = Math.max(0.005, Math.min(3, V.s * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); V.x = wx - x / V.s; V.y = wy - y / V.s; draw();
 }, {passive: false});
 $('#floors').addEventListener('click', e => {
+  const lb = e.target.closest('[data-lower]');
+  if (lb) { localStorage.setItem(LOWK, showLower() ? '0' : '1'); draw(); return; }
   const b = e.target.closest('[data-f]'); if (!b) return;
   floor = +b.dataset.f;
   if (sel && sel.t !== 'site') { const id = sel.rid || sel.id; if (!room(id) || room(id).floor !== floor) sel = null; }
@@ -1578,6 +1618,7 @@ function panel() {
   if (!sel) el.innerHTML = siteHTML();
   else if (sel.t === 'site') el.innerHTML = setHTML();
   else if (sel.t === 'fill') el.innerHTML = fillHTML();
+  else if (sel.t === 'all') el.innerHTML = allHTML();
   else if (sel.t === 'room') el.innerHTML = roomHTML(room(sel.id));
   else if (sel.t === 'wall') el.innerHTML = wallHTML();
   else if (sel.t === 'op') el.innerHTML = opHTML();
@@ -1592,7 +1633,8 @@ function siteHTML() {
     <button data-a="settings" style="font-size:15px;min-height:40px">現場の決まりを見る・直す</button>
     <h3>${floor}階の部屋</h3>
     <div class="list">${rs.map(r => `<button data-a="room" data-v="${r.id}">${esc(r.name || '（部屋名なし）')}　${shapeOf(r) ? `${shapeText(r)}${isShin(r) ? '（芯々）' : '（内法）'}　${areaS(areaT(r))}` : '<span style="color:#d32f2f">形の数字がまだ</span>'}</button>`).join('') || '<p class="hint">まだありません。</p>'}</div>
-    <div class="btns"><button class="pri" data-a="addroom">＋ 部屋を足す（${floor}階）</button></div>
+    <div class="btns"><button class="pri" data-a="addroom">＋ 部屋を足す（${floor}階）</button>${rs.length > 1 ? `<button data-a="allsel">${floor}階を全部選んで動かす</button>` : ''}</div>
+    ${floor > 1 ? `<div class="hint">${floor - 1}階の壁は、図に薄く出ます（上の「${floor - 1}階を薄く」で消せます）。部屋を動かすと、${floor - 1}階の壁の真ん中の線にも吸い付きます。</div>` : ''}
     <h3>床面積</h3>${totalsHTML() || '<p class="hint">X・Y を入れると出ます。</p>'}
     <h3>測り忘れ</h3>${chkHTML(checks())}
     <h3>保存</h3>
@@ -1844,6 +1886,18 @@ function ceilHTML() {                     // 天井の高さ違いを足す・�
   return h + `<p class="warn" id="cl_warn"></p>
     <div class="btns"><button class="pri" data-a="cl.ok">決める</button><button data-a="cl.cancel">やめる</button>${sel.isNew ? '' : '<button class="dan" data-a="cl.del">消す</button>'}</div>`;
 }
+function stairPair() {                    // この階の「下り」の階段と、下の階の階段（置き場所を決めたもの）
+  const up = D.rooms.find(r => r.floor === floor && r.stairOf), lo = up && room(up.stairOf);
+  return up && lo && lo.pos ? {up, lo} : null;
+}
+function allHTML() {                    // この階の部屋を全部まとめて動かす
+  const n = D.rooms.filter(r => r.floor === floor).length;
+  return `<h2>${floor}階の部屋を全部選んでいます</h2>
+    <div class="hint">図のどこかを指で動かすと、${floor}階の部屋（${n}部屋）が全部一緒に動きます。${floor > 1 ? `${floor - 1}階を薄く表示しているときは、${floor - 1}階の壁の真ん中の線に吸い付きます。` : ''}部屋どうしの位置は変わりません。</div>
+    <div class="hint">まちがえたら、上の「元に戻す」で戻せます。</div>
+    ${stairPair() ? `<div class="btns"><button class="pri" data-a="all.stair">階段を${floor - 1}階の階段に合わせる（全部一緒に動く）</button></div>` : ''}
+    <div class="btns"><button data-a="home">おわる</button></div>`;
+}
 function fillHTML() {                   // 空いた所を部屋にする
   const a = Math.ceil(polyArea(sel.loop) / 100000 - 1e-9);
   return `<h2>空いた所</h2>
@@ -2072,6 +2126,13 @@ $('#side').addEventListener('click', e => {
     floor = nr.floor; sel = {t: 'room', id: nr.id}; fit();
     toast(`${nr.floor}階の同じ所に「階段」を作りました（下りで描きます）`);
   }
+  else if (a === 'all.stair') {             // 階段どうしを重ねるように、この階を全部ずらす
+    const sp = stairPair(); if (!sp) return;
+    change(() => { freezeFloor(floor); const dx = sp.lo.pos.x - sp.up.pos.x, dy = sp.lo.pos.y - sp.up.pos.y;
+      for (const r2 of D.rooms) if (r2.floor === floor && r2.pos) r2.pos = {x: r2.pos.x + dx, y: r2.pos.y + dy}; });
+    toast(`${floor}階を、階段が${floor - 1}階の階段と重なるように動かしました`);
+  }
+  else if (a === 'allsel') { sel = {t: 'all'}; toast(`${floor}階の部屋を全部選びました。図を指で動かすと、全部一緒に動きます`); }
   else if (a === 'fill.ok') {              // 空いた所を部屋にする
     const fd = fillRoomData(sel.loop), names = D.rooms.map(x => x.name);
     let nm = v; if (nm && names.includes(nm)) { let k = 2; while (names.includes(nm + k)) k++; nm = nm + k; }
