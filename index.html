@@ -113,7 +113,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/03-20';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/03-21';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -1440,21 +1440,22 @@ function drawRoom(p) {
   }
   // 寸法（壁の外側。区切り寸法と全体の寸法）
   for (const side of wallIds(r)) {
-    const g = geo(p, side), L = wlen(r, side), h = t / 2, sh = isShin(r);   // 寸法は壁の真ん中（通り芯）から
-    const meas = g.slant ? !!r.sl : sh;   // 斜めの壁は、実測を入れたら黒
-    const cc = L ? fmt(g.c1 - g.c0) : '?', ccc = L ? (meas ? '#111' : '#90a4ae') : '#d32f2f';   // 通り芯の間隔：入れた数字なら黒、内法から出したなら灰色
+    const g = geo(p, side), L = wlen(r, side), h = t / 2, sh = isShin(r);   // 寸法：通り芯の部屋は壁の真ん中（通り芯）から、内法の部屋は壁の内側の面から（2026-12-03 信明さん「内法にした時の寸法の線の位置が違う」）
+    const meas = g.slant ? !!r.sl : true;   // 斜めの壁は、実測を入れたら黒
+    const a0 = sh ? g.c0 : 0, a1 = sh ? g.c1 : g.L;
+    const cc = L ? fmt(a1 - a0) : '?', ccc = L ? (meas ? '#111' : '#90a4ae') : '#d32f2f';   // 入れた数字なら黒、計算で出したなら灰色
     const sps = ops.filter(x => x.o.side === side && !x.o.full).map(x => ({o: x.o, sp: span(r, x.o)})).filter(z => z.sp);
     const rot = wallRot(g);
     if (jn[side].length) {                // くっついた壁：内側に。四角の全体の寸法は、向かいの壁にあるので、向かいもくっついている時だけ
       const n1 = 22 / V.s, n2 = (sps.length ? 52 : 22) / V.s;
       if (sps.length && L) chain(g, L, sps, n1, rot, true, sh);
-      if (oppJ(side)) dim(g, g.c0, g.c1, n2, cc, ccc, rot, true);
+      if (oppJ(side)) dim(g, a0, a1, n2, cc, ccc, rot, true);
       tx(at(g, g.L * 0.5, (22 + 30 * rows[side] + (rows[side] ? 4 : 0)) / V.s), wlab(r, side), fpx(120, 12, 16), '#1565c0', rot, 'font-weight="bold" opacity="0.8"');
       continue;
     }
     const d1 = -t - 30 / V.s, d2 = -t - (sps.length ? 62 : 30) / V.s;
     if (sps.length && L) chain(g, L, sps, d1, rot, false, sh);
-    dim(g, g.c0, g.c1, d2, L ? cc : '数字がまだ', ccc, rot);
+    dim(g, a0, a1, d2, L ? cc : '数字がまだ', ccc, rot);
     // 壁の名前（北・東…）
     tx(at(g, g.L / 2, d2 - 32 / V.s), wlab(r, side), fpx(120, 12, 16), '#1565c0', rot, 'font-weight="bold"');
   }
@@ -1619,8 +1620,9 @@ function drawEq(p) {                     // 設備の印（画面の大きさは
     } else tx([q.w[0], q.w[1] + 18 / V.s], (EQK[k].t.length > 1 ? ty : eqName(e)) + (e.approx ? '（だいたい）' : ''), fpx(90, 10, 13), e.approx ? '#d32f2f' : c);
   }
 }
-function chain(g, L, sps, n, rot, inside, sh) {   // 区切り寸法。両はしは壁の真ん中（通り芯）から（測った数字は黒、引き算で出した数字は灰色）
-  const marks = [{s: g.c0}, {s: g.c1}];
+function chain(g, L, sps, n, rot, inside, sh) {   // 区切り寸法。両はしは、通り芯の部屋は壁の真ん中（通り芯）、内法の部屋は壁の内側の面（測った数字は黒、引き算で出した数字は灰色）
+  const e0 = sh ? g.c0 : 0, e1 = sh ? g.c1 : g.L;
+  const marks = [{s: e0}, {s: e1}];
   for (const z of sps) { marks.push({s: z.sp.s0, o: z.o, e: 0}); marks.push({s: z.sp.s1, o: z.o, e: 1}); }
   marks.sort((a, b) => a.s - b.s);
   for (let i = 0; i + 1 < marks.length; i++) {
@@ -1628,8 +1630,8 @@ function chain(g, L, sps, n, rot, inside, sh) {   // 区切り寸法。両はし
     if (len <= 0) continue;
     let measured = false;
     if (a.o && b.o && a.o === b.o) measured = true;                                   // 幅 W
-    else if (sh && a.s === g.c0 && b.o && b.o.from === 'left' && b.e === 0) measured = true;      // 左の通り芯から（通り芯で入れた部屋）
-    else if (sh && b.s === g.c1 && a.o && a.o.from === 'right' && a.e === 1) measured = true;  // 右の通り芯から
+    else if (a.s === e0 && b.o && b.o.from === 'left' && b.e === 0) measured = true;      // 左の通り芯（内法の部屋は角）から
+    else if (b.s === e1 && a.o && a.o.from === 'right' && a.e === 1) measured = true;  // 右の通り芯（内法の部屋は角）から
     dim(g, a.s, b.s, n, fmt(len), measured ? '#111' : '#90a4ae', rot, inside);
   }
 }
