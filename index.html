@@ -92,7 +92,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/03-9';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/03-10';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -206,11 +206,15 @@ function basePoly(r) {                   // 入れた数字のままの形（通
                                : {pts: [[0, 0], [r.la, 0], [lb, r.dp], [0, r.dp]], roles: ['長い辺', '斜め', '短い辺', '奥行き']};
     return rotq(b.pts, b.roles, q);
   }
+  if (sh === 'poly') {                    // 自由な形（空いた所を触って作った部屋。通り芯の角の点 pts、時計回り）
+    if (!Array.isArray(r.pts) || r.pts.length < 4) return null;
+    return startNW(r.pts.map(p => [...p]), r.pts.map(() => ''));
+  }
   return null;
 }
 const SHC = new Map();
 function shapeOf(r) {                    // 内法の形 {inn（左上を原点）, W, H, base, roles, ids}。数字が足りなければ null
-  const key = JSON.stringify([r.shape, r.x, r.y, r.nx, r.ny, r.corner, r.la, r.lb, r.dp, r.sl, r.slant, r.lng, r.dim, T(), D.settings.tol1, D.settings.tol2]);
+  const key = JSON.stringify([r.shape, r.pts, r.x, r.y, r.nx, r.ny, r.corner, r.la, r.lb, r.dp, r.sl, r.slant, r.lng, r.dim, T(), D.settings.tol1, D.settings.tol2]);
   if (SHC.has(key)) return SHC.get(key);
   const b = basePoly(r);
   let S = null;
@@ -641,6 +645,54 @@ function flInfo(r) {                     // くっついた部屋との床の段
   return out.length ? out.join('<br>') : (Object.keys(jn).some(k => jn[k].length) ? 'くっついた部屋との段差はありません' : '');
 }
 
+// ---------- 空いた所を部屋にする（2026-12-03 信明さん「選択していない部分を廊下にできる？」） ----------
+// まわりの部屋の通り芯の形で囲まれた所を、自由な形（shape 'poly'）の部屋にする。外とつながっている所は、外の壁の通り芯をまっすぐのばした線で閉じる
+// （その段・その列の両側に部屋がある所だけを中とみる）。斜めの壁の所は、四角の組み合わせに近い形になる。
+function fillRegion(fl, w, exclude) {     // w：触った所（図の上の実寸）。{loop（通り芯の形・時計回り）} か {err}
+  const t = T(), pl = placed(fl).filter(p => !p.ph && p.r.id !== exclude);
+  if (!pl.length) return {err: null};
+  const polys = pl.map(p => offsetPoly(innW(p), -t / 2).map(([x, y]) => [Math.round(x), Math.round(y)]));
+  const uniq = a => [...new Set(a)].sort((m, n) => m - n);
+  const xs = uniq(polys.flat().map(v => v[0])), ys = uniq(polys.flat().map(v => v[1])), nx = xs.length - 1, ny = ys.length - 1;
+  const ci = xs.findIndex((x, i) => i < nx && w[0] >= x && w[0] < xs[i + 1]), cj = ys.findIndex((y, j) => j < ny && w[1] >= y && w[1] < ys[j + 1]);
+  if (ci < 0 || cj < 0) return {err: null};
+  const cov = [...Array(nx)].map((_, i) => [...Array(ny)].map((_, j) => { const c = [(xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2]; return polys.some(P => inPoly(c, P)); }));
+  if (cov[ci][cj]) return {err: null};
+  const inside = (i, j) => {
+    if (cov[i][j]) return false;
+    let l = false, rr = false, u = false, d = false;
+    for (let k = 0; k < nx; k++) if (cov[k][j]) { if (k < i) l = true; if (k > i) rr = true; }
+    for (let k = 0; k < ny; k++) if (cov[i][k]) { if (k < j) u = true; if (k > j) d = true; }
+    return (l && rr) || (u && d);
+  };
+  if (!inside(ci, cj)) return {err: 'ここは建物の外です（まわりが部屋で囲まれていません）'};
+  const key = (i, j) => i * 100000 + j, reg = new Set([key(ci, cj)]), st = [[ci, cj]];
+  while (st.length) { const [i, j] = st.pop(); for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) if (a >= 0 && b >= 0 && a < nx && b < ny && !reg.has(key(a, b)) && inside(a, b)) { reg.add(key(a, b)); st.push([a, b]); } }
+  const inR = (i, j) => reg.has(key(i, j)), edges = [];
+  for (const k of reg) { const i = Math.floor(k / 100000), j = k % 100000, X0 = xs[i], X1 = xs[i + 1], Y0 = ys[j], Y1 = ys[j + 1];
+    if (!inR(i, j - 1)) edges.push([[X0, Y0], [X1, Y0]]); if (!inR(i + 1, j)) edges.push([[X1, Y0], [X1, Y1]]);
+    if (!inR(i, j + 1)) edges.push([[X1, Y1], [X0, Y1]]); if (!inR(i - 1, j)) edges.push([[X0, Y1], [X0, Y0]]); }
+  const pk = v => v[0] + ',' + v[1], from = new Map();
+  for (const e of edges) { const k = pk(e[0]); if (!from.has(k)) from.set(k, []); from.get(k).push(e); }
+  const used = new Set(), loops = [];
+  for (const e0 of edges) {
+    if (used.has(e0)) continue;
+    const loop = []; let e = e0;
+    while (e && !used.has(e)) { used.add(e); loop.push(e[0]); e = (from.get(pk(e[1])) || []).find(x => !used.has(x)); }
+    loops.push(loop);
+  }
+  if (loops.length !== 1) return {err: '中に部屋が島のように入っている形や、角だけでつながる形は、まだ作れません'};
+  let lp = loops[0];
+  for (let again = true; again;) { again = false;           // まっすぐ並んだ点を消す
+    for (let i = 0; i < lp.length && lp.length > 3; i++) { const a = lp[(i + lp.length - 1) % lp.length], b = lp[i], c = lp[(i + 1) % lp.length];
+      if ((a[0] === b[0] && b[0] === c[0]) || (a[1] === b[1] && b[1] === c[1])) { lp.splice(i, 1); again = true; break; } } }
+  return {loop: lp, slant: pl.some(p => (p.r.shape || 'rect') === 'trap')};
+}
+function fillRoomData(loop) {             // 空いた所の形 → 部屋の pts と置き場所（内法の左上）
+  const t = T(), mx = Math.min(...loop.map(v => v[0])), my = Math.min(...loop.map(v => v[1]));
+  return {pts: startNW(loop.map(([x, y]) => [x - mx, y - my]), loop.map(() => '')).pts, pos: {x: mx + t / 2, y: my + t / 2}};
+}
+
 // ---------- iPad の中に残す ----------
 const LKEY = id => 'jissoku2:site:' + id;
 function save() {
@@ -844,6 +896,8 @@ function rot90(r) {                      // 図を右に90°回す（実物は�
   [r.x, r.y] = [r.y, r.x];
   if (sh === 'L') { [r.nx, r.ny] = [r.ny, r.nx]; r.corner = {tr: 'br', br: 'bl', bl: 'tl', tl: 'tr'}[r.corner || 'tr']; }
   if (sh === 'trap') r.slant = {t: 'r', r: 'b', b: 'l', l: 't'}[r.slant || 'r'];
+  if (sh === 'poly' && Array.isArray(r.pts)) { const H = Math.max(...r.pts.map(p => p[1])); r.pts = startNW(r.pts.map(([x, y]) => [H - y, x]), r.pts.map(() => '')).pts; delete r.fillAt; }
+  if (sh === 'poly') { delete r.x; delete r.y; }
   r.top = nt;
   const ws = wallsLocal(r);                // 扉・窓は、回したあとの同じ場所の壁へ
   for (const o of r.openings) {
@@ -922,6 +976,7 @@ function draw() {
   // ③扉・窓・開口の所は壁を抜いて、両はしに線
   for (const z of segs) pg([at(z.g, z.s0, 2 / V.s), at(z.g, z.s1, 2 / V.s), at(z.g, z.s1, -t - 2 / V.s), at(z.g, z.s0, -t - 2 / V.s)], '#fff');
   for (const z of segs) { const c = z.p.ph ? '#90a4ae' : '#111'; ln(at(z.g, z.s0, 0), at(z.g, z.s0, -t), c, 1.1); ln(at(z.g, z.s1, 0), at(z.g, z.s1, -t), c, 1.1); }
+  if (sel && sel.t === 'fill') { pg(sel.loop, 'rgba(239,108,0,0.16)'); pl([...sel.loop, sel.loop[0]], '#ef6c00', 2.4, 'stroke-dasharray="8 5"'); }
   for (const p of PL) drawCeils(p);
   for (const p of PL) drawParts(p);
   for (const p of PL) drawRoom(p);
@@ -1394,7 +1449,11 @@ function onTap(wx, wy) {
     return;
   }
   const h = hit([wx, wy], false, sel && (sel.rid || (sel.t === 'room' && sel.id)));
-  if (!h) sel = null;
+  if (!h) {                               // 何もない所：まわりを部屋で囲まれた空いた所なら「ここを部屋にする」
+    const f = fillRegion(floor, [wx, wy]);
+    if (f.loop) sel = {t: 'fill', loop: f.loop, at: [Math.round(wx), Math.round(wy)], slant: f.slant};
+    else { if (f.err) toast(f.err); sel = null; }
+  }
   else if (h.k === 'op') sel = {t: 'op', rid: h.p.r.id, draft: clone(h.o), isNew: false};
   else if (h.k === 'eq') sel = {t: 'eq', rid: h.p.r.id, draft: clone(h.e), isNew: false};
   else if (h.k === 'part') sel = {t: 'part', rid: h.p.r.id, draft: clone(h.q), isNew: false};
@@ -1518,6 +1577,7 @@ function panel() {
   if (!D) { el.innerHTML = '<p class="hint">現場を作るか、開いてください。</p>'; return; }
   if (!sel) el.innerHTML = siteHTML();
   else if (sel.t === 'site') el.innerHTML = setHTML();
+  else if (sel.t === 'fill') el.innerHTML = fillHTML();
   else if (sel.t === 'room') el.innerHTML = roomHTML(room(sel.id));
   else if (sel.t === 'wall') el.innerHTML = wallHTML();
   else if (sel.t === 'op') el.innerHTML = opHTML();
@@ -1596,9 +1656,11 @@ function roomHTML(r) {
     <div class="hint">コピーは、大きさ・向き・天井高・扉・窓・開口まで同じ部屋を、横に足します。名前は番号つき（洋室 → 洋室2）。指で動かしてくっつけます。</div>`;
 }
 const shapeText = r => { const sh = r.shape || 'rect';
+  if (sh === 'poly') return `自由な形（${(r.pts || []).length}角）`;
   return sh === 'rect' ? `${fmt(r.x)}×${fmt(r.y)}` : sh === 'L' ? `L型 ${fmt(r.x)}×${fmt(r.y)}` : `台形 ${fmt(r.la)}・${fmt(r.lb)}・${fmt(r.dp)}`; };
 function shapeMiss(r) {                  // 形の数字の足りない所・おかしい所
   const sh = r.shape || 'rect', m = [];
+  if (sh === 'poly') return basePoly(r) ? null : '形がありません（空いた所を触って作り直してください）';
   if (sh === 'rect') { if (!r.x || !r.y) return 'X・Y がまだ'; return null; }
   if (sh === 'L') {
     for (const [k, l] of [['x', 'X'], ['y', 'Y'], ['nx', '欠けX'], ['ny', '欠けY']]) if (!r[k]) m.push(l);
@@ -1635,6 +1697,13 @@ function shapeSVG(r0, big) {             // 形の絵（big：記号つきの大
 }
 function shapeHTML(r) {                  // 部屋の形を選ぶ・数字を入れる（決定事項 3.）
   const sh = r.shape || 'rect', basis = isShin(r) ? '通り芯の間隔' : '内法';
+  if (sh === 'poly') {
+    const b = basePoly(r), ed = b ? b.pts.map((a, i) => { const c = b.pts[(i + 1) % b.pts.length]; return fmt(Math.hypot(c[0] - a[0], c[1] - a[1])); }) : [];
+    return `<div class="fld"><label>部屋の形</label><div class="big">自由な形（${ed.length}角）</div>
+      <div class="hint">まわりの部屋の壁の真ん中（通り芯）で囲まれた形です。辺の長さ（通り芯）：${ed.join('・')}</div>
+      <div class="btns" style="margin-top:6px"><button data-a="r.refill" style="font-size:15px;min-height:42px">形を作り直す（まわりの部屋に合わせる）</button></div>
+      <div class="hint">まわりの部屋を動かしたり、大きさを直したりしたら、押してください。${r.fillAt ? '' : '<span style="color:#d32f2f">（作り直す場所が分かりません。図を回したためです）</span>'}</div></div>`;
+  }
   const icon = (v, o) => `<button data-a="r.shape" data-v="${v}" class="${o ? 'on' : ''}" style="flex:0 0 auto;padding:4px 6px;min-height:46px">${shapeSVG(Object.assign({}, r, shpParse(v)), false)}</button>`;
   let h = `<div class="fld"><label>部屋の形</label>${seg('r.kind', [['rect', '四角'], ['L', 'L型'], ['trap', '台形']], sh)}`;
   if (sh === 'L') h += `<div class="seg" style="margin-top:6px">${['tr', 'br', 'bl', 'tl'].map(c => icon('L:' + c, (r.corner || 'tr') === c)).join('')}</div><div class="hint">欠けている角を選びます（図の${CORNER_L[r.corner || 'tr']}）。</div>`;
@@ -1774,6 +1843,15 @@ function ceilHTML() {                     // 天井の高さ違いを足す・�
   }
   return h + `<p class="warn" id="cl_warn"></p>
     <div class="btns"><button class="pri" data-a="cl.ok">決める</button><button data-a="cl.cancel">やめる</button>${sel.isNew ? '' : '<button class="dan" data-a="cl.del">消す</button>'}</div>`;
+}
+function fillHTML() {                   // 空いた所を部屋にする
+  const a = Math.ceil(polyArea(sel.loop) / 100000 - 1e-9);
+  return `<h2>空いた所</h2>
+    <div class="hint">まわりの部屋の壁の真ん中（通り芯）で囲まれた所です（図のオレンジ）。外とつながっている所は、外の壁の線をまっすぐのばして閉じました。</div>
+    <div class="fld"><label>広さ（通り芯で）</label><div class="big">${areaS(a)}　<small style="font-size:15px;font-weight:normal;color:#607d8b">${sel.loop.length}角</small></div></div>
+    ${sel.slant ? '<p class="warn">斜めの壁の所は、四角の組み合わせに近い形になります。</p>' : ''}
+    <div class="btns"><button class="pri" data-a="fill.ok" data-v="廊下">廊下にする</button><button class="pri" data-a="fill.ok" data-v="">部屋にする（名前はあとで）</button><button data-a="home">やめる</button></div>
+    <div class="hint">作ったあと、天井高・仕上げなどは、ほかの部屋と同じように入れます。まわりの部屋を動かしたら、部屋の欄の「形を作り直す」で合わせられます。</div>`;
 }
 function partListHTML(r) {               // 部屋の欄の「柱型・袖壁・独立柱・梁型」
   const qs = r.parts || [], b = q => `<button data-a="part" data-v="${q.id}">${esc(partText(q))}　${esc(partPosText(r, q))}</button>`;
@@ -1993,6 +2071,23 @@ $('#side').addEventListener('click', e => {
     change(() => { if (!r.pos) freezeFloor(r.floor); nr.pos = {...r.pos}; D.rooms.push(nr); });
     floor = nr.floor; sel = {t: 'room', id: nr.id}; fit();
     toast(`${nr.floor}階の同じ所に「階段」を作りました（下りで描きます）`);
+  }
+  else if (a === 'fill.ok') {              // 空いた所を部屋にする
+    const fd = fillRoomData(sel.loop), names = D.rooms.map(x => x.name);
+    let nm = v; if (nm && names.includes(nm)) { let k = 2; while (names.includes(nm + k)) k++; nm = nm + k; }
+    const top = (D.rooms.find(x => x.floor === floor && x.top) || {}).top || '北';
+    const nr = {id: uid(), floor, dim: 'shin', name: nm, top, shape: 'poly', pts: fd.pts, ceiling: null, openings: [], fillAt: sel.at, pos: fd.pos};
+    change(() => { freezeFloor(floor); D.rooms.push(nr); });
+    sel = {t: 'room', id: nr.id};
+    toast(`「${nm || '部屋'}」を作りました。天井高などを入れてください`);
+  }
+  else if (a === 'r.refill') {             // 形を作り直す（まわりの部屋に合わせる）
+    if (!r.fillAt) { toast('作り直す場所が分かりません（図を回したため）。部屋を消して、空いた所を触って作り直してください'); return; }
+    const f = fillRegion(r.floor, r.fillAt, r.id);
+    if (!f.loop) { toast(f.err || '空いた所が見つかりません（まわりの部屋を確かめてください）'); return; }
+    const fd = fillRoomData(f.loop);
+    change(() => { freezeFloor(r.floor); r.pts = fd.pts; r.pos = fd.pos; });
+    toast('まわりの部屋に合わせて、形を作り直しました');
   }
   else if (a === 'addceil') sel = {t: 'ceil', rid: r.id, draft: newCeil(v), isNew: true};
   else if (a === 'tc.add') { const d = newCeil('box'); if (sel.tap) { const t2 = {kind: 'post'}; partTap(r, t2, sel.tap[0], sel.tap[1]); Object.assign(d, {fx: t2.fx, dx: t2.dx, fy: t2.fy, dy: t2.dy, approx: true, _tap: t2._tap}); } sel = {t: 'ceil', rid: r.id, draft: d, isNew: true}; }
