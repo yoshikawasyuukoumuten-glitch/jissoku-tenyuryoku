@@ -48,6 +48,7 @@ button:disabled{opacity:.35}
 .seg button.on{background:#fff3e0;border:2px solid var(--sel);font-weight:bold}
 .seg.miss button{border-color:var(--miss)}
 .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.tapbox{border:2px solid #ef6c00;border-radius:10px;padding:6px 10px 10px;margin:6px 0 10px;background:#fff8e1}
 .warn{color:var(--miss);font-size:15px;line-height:1.5;min-height:1em;margin:8px 0 0}
 .list button{display:block;width:100%;text-align:left;margin:5px 0;font-size:16px;line-height:1.4}
 .list .w{font-size:14px;color:#455a64;margin:10px 0 2px}
@@ -91,7 +92,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/02-12';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/03-1';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -452,6 +453,125 @@ function stairText(st) {
   return `${ty}${tu}　${st.n || '?'}段　踏面 ${st.tread ? fmt(st.tread) : '?'}・蹴上げ ${st.rise ? fmt(st.rise) : '?'}・幅 ${st.width ? fmt(st.width) : '?'}`;
 }
 
+// ---------- 柱型・袖壁・独立柱・梁型（2026-12-03。決定事項 4.） ----------
+// 部屋の parts = [出っ張り]。出っ張り = {id, kind, …}。床面積（内法）からは引かない・梁型は平面図に点線（2026-12-03 信明さん）
+//   柱型 col・袖壁 sode（壁の物）：side, pos:'dist'（寄り寸法）|'center'（壁の真ん中）|'cl'（左の角にぴったり）|'cr'（右の角）,
+//     from:'left'|'right', dist（角／通り芯から、近い方の面まで）, d（壁からの出）, h（高さ。null なら天井まで）, approx
+//     柱型は w（幅）。袖壁は t（厚み。null なら現場の壁厚）
+//   独立柱 post：fx:'left'|'right', dx, fy:'top'|'bottom', dy（図の左右・上下の壁の 通り芯／面 から、柱の近い面まで）,
+//     w（図の横の長さ）, dp（図の縦の長さ）, h, approx
+//   梁型 beam：dir:'h'（図の横に通る）|'v'（縦に通る）, from:'top'|'bottom'（横）・'left'|'right'（縦）, dist（壁から梁の近い面まで）,
+//     w（梁の幅）, drop（天井からの下がり）, approx
+const PK = {col: '柱型', sode: '袖壁', post: '独立柱', beam: '梁型'};
+const isWallPart = q => q.kind === 'col' || q.kind === 'sode';
+const partW = q => q.kind === 'col' ? q.w : (q.t || T());   // 壁にそった長さ（袖壁は厚み）
+function partSpan(r, q) {                // 柱型・袖壁：壁の左の角（内側の面）から測った、始まり s0 と終わり s1
+  const w = q.side && shapeOf(r) && wallL(r, q.side); if (!w) return null;
+  const pw = partW(q), L = w.L; if (!pw) return null;
+  const pos = q.pos || 'dist';
+  if (pos === 'center') return {s0: (L - pw) / 2, s1: (L + pw) / 2, L};
+  if (pos === 'cl') return {s0: 0, s1: pw, L};
+  if (pos === 'cr') return {s0: L - pw, s1: L, L};
+  if (q.dist == null) return null;
+  if (q.from === 'right') { const e = isShin(r) ? w.c1 : L; return {s0: e - q.dist - pw, s1: e - q.dist, L}; }
+  const st = isShin(r) ? w.c0 : 0;
+  return {s0: st + q.dist, s1: st + q.dist + pw, L};
+}
+function sideNames(r) { const k = DIRS.indexOf(r.top || '北'); return {top: DIRS[k], right: DIRS[(k + 1) % 4], bottom: DIRS[(k + 2) % 4], left: DIRS[(k + 3) % 4]}; }
+const axisName = (r, dir) => { const n = sideNames(r), a = dir === 'v' ? [n.top, n.bottom] : [n.left, n.right]; return a.includes('東') ? '東西' : '南北'; };
+function postRect(r, q) {                // 独立柱：部屋の左上（内法）からの四角
+  const S = shapeOf(r); if (!S || q.dx == null || q.dy == null || !q.w || !q.dp) return null;
+  const off = ceilOff(r), x0 = q.fx === 'right' ? S.W + off - q.dx - q.w : q.dx - off, y0 = q.fy === 'bottom' ? S.H + off - q.dy - q.dp : q.dy - off;
+  return [[x0, y0], [x0 + q.w, y0], [x0 + q.w, y0 + q.dp], [x0, y0 + q.dp]];
+}
+function beamBand(r, q) {                // 梁型：図の横に通るなら y の範囲、縦なら x の範囲（部屋の左上（内法）から）
+  const S = shapeOf(r); if (!S || q.dist == null) return null;   // 幅がまだなら、線1本（幅 0）
+  const w = q.w || 0, off = ceilOff(r), far = q.dir === 'v' ? S.W : S.H, a0 = (q.from === 'right' || q.from === 'bottom') ? far + off - q.dist - w : q.dist - off;
+  return {a0, a1: a0 + w, far};
+}
+function clipLine(poly, dir, c) {        // 図の横の線 y=c（dir 'h'）・縦の線 x=c（'v'）の、部屋の中にある所 [[始め, 終わり]]
+  const xs = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length], [ac, bc, aa, ba] = dir === 'v' ? [a[0], b[0], a[1], b[1]] : [a[1], b[1], a[0], b[0]];
+    if ((ac > c) !== (bc > c)) xs.push(aa + (ba - aa) * (c - ac) / (bc - ac));
+  }
+  xs.sort((m, n) => m - n);
+  const out = []; for (let i = 0; i + 1 < xs.length; i += 2) out.push([xs[i], xs[i + 1]]);
+  return out;
+}
+function partMiss(r, q) {
+  const m = [];
+  if (isWallPart(q)) {
+    if (!q.side || !wallIds(r).includes(q.side)) m.push('どの壁か');
+    if ((q.pos || 'dist') === 'dist' && q.dist == null) m.push('寄り寸法');
+    if (q.kind === 'col' && !q.w) m.push('幅');
+    if (!q.d) m.push('壁からの出');
+  } else if (q.kind === 'post') {
+    if (q.dx == null || q.dy == null) m.push('位置');
+    if (!q.w || !q.dp) m.push('大きさ');
+  } else {
+    if (q.dist == null) m.push('位置');
+    if (!q.w) m.push('幅');
+    if (!q.drop) m.push('下がり');
+  }
+  return m;
+}
+function partText(q) {                   // 短い名前（図と一覧）
+  const f = v => v ? fmt(v) : '?', H = q.h ? ` H${fmt(q.h)}` : '';
+  if (q.kind === 'col') return `柱型 ${f(q.w)}×${f(q.d)}${H}`;
+  if (q.kind === 'sode') return `袖壁 出${f(q.d)}${q.t ? ' 厚' + fmt(q.t) : ''}${H}`;
+  if (q.kind === 'post') return `独立柱 ${f(q.w)}×${f(q.dp)}${H}`;
+  return `梁型 W${f(q.w)} 下がり${f(q.drop)}`;
+}
+function partPosText(r, q) {             // 位置の言葉（一覧）
+  const n = sideNames(r), ap = q.approx ? '（だいたい）' : '';
+  if (isWallPart(q)) { const pos = q.pos || 'dist';
+    return pos === 'center' ? '壁の真ん中' : pos === 'cl' ? '左の角' : pos === 'cr' ? '右の角' : q.dist != null ? `${q.from === 'right' ? '右' : '左'}から${fmt(q.dist)}${ap}` : '位置?'; }
+  if (q.kind === 'post') return q.dx != null && q.dy != null ? `${n[q.fx || 'left']}の壁から${fmt(q.dx)}・${n[q.fy || 'top']}の壁から${fmt(q.dy)}${ap}` : '位置?';
+  return `${axisName(r, q.dir)}に通る・` + (q.dist != null ? `${n[q.from || 'top']}の壁から${fmt(q.dist)}${ap}` : '位置?');
+}
+function newPart(kind, side) {
+  return {id: uid(), kind, side: side || null, pos: 'dist', from: kind === 'beam' ? 'top' : 'left', dist: null, w: null, d: null, t: null, h: null,
+    fx: 'left', fy: 'top', dx: null, dy: null, dp: null, dir: 'h', drop: null};
+}
+function cleanPart(d) {
+  const keep = {col: ['side', 'pos', 'from', 'dist', 'w', 'd', 'h'], sode: ['side', 'pos', 'from', 'dist', 'd', 't', 'h'],
+    post: ['fx', 'dx', 'fy', 'dy', 'w', 'dp', 'h'], beam: ['dir', 'from', 'dist', 'w', 'drop']}[d.kind];
+  const o = {id: d.id, kind: d.kind};
+  for (const k of keep) if (d[k] != null) o[k] = d[k];
+  if (isWallPart(d) && (o.pos || 'dist') !== 'dist') { delete o.from; delete o.dist; }
+  if (d.approx && !(isWallPart(d) && (o.pos || 'dist') !== 'dist')) o.approx = true;
+  return o;
+}
+function partApprox(r, side, s, d) {     // 柱型・袖壁：触った所から、近い方の角（通り芯）からのだいたいの寄り寸法
+  const L = wlen(r, side) || 0, half = (partW(d) || 0) / 2, [oL, oR] = edgeOff(r, side);
+  d.pos = 'dist';
+  if (!L || s <= L / 2) { d.from = 'left'; d.dist = r10(s - half + oL); } else { d.from = 'right'; d.dist = r10(L - s - half + oR); }
+  d.approx = true;
+}
+function partTap(r, d, x, y) {           // 独立柱・梁型：触った所（部屋の左上（内法）から x, y）から、だいたいの位置
+  const S = shapeOf(r); if (!S) return;
+  const off = ceilOff(r), near = (v, far, half, a, b) => v <= far / 2 ? [a, r10(v - half + off)] : [b, r10(far - v - half + off)];
+  if (d.kind === 'post') { [d.fx, d.dx] = near(x, S.W, (d.w || 0) / 2, 'left', 'right'); [d.fy, d.dy] = near(y, S.H, (d.dp || 0) / 2, 'top', 'bottom'); }
+  else if (d.dir === 'v') [d.from, d.dist] = near(x, S.W, (d.w || 0) / 2, 'left', 'right');
+  else [d.from, d.dist] = near(y, S.H, (d.w || 0) / 2, 'top', 'bottom');
+  d.approx = true; d._tap = [x, y];
+}
+function partWarn(r, q) {                // おかしい所（壁をこえる・部屋の外・扉や窓と重なる）
+  const w = [], S = shapeOf(r); if (!S) return w;
+  if (isWallPart(q)) {
+    const sp = partSpan(r, q); if (!sp) return w;
+    if (sp.s0 < -1 || sp.s1 > sp.L + 1) w.push(`壁の長さ（${fmt(sp.L)}）をこえています`);
+    for (const o of r.openings) { if (o.side !== q.side) continue; const s2 = span(r, o); if (s2 && s2.s0 < sp.s1 - 1 && sp.s0 + 1 < s2.s1) w.push(`${CAT[o.cat]}と重なっています`); }
+  } else if (q.kind === 'post') {
+    const pr = postRect(r, q);              // 四すみを 1mm 内へ寄せて、部屋の中か見る（壁にくっついた柱もよい）
+    if (pr) { const c = [(pr[0][0] + pr[2][0]) / 2, (pr[0][1] + pr[2][1]) / 2]; if (!pr.every(v => inPoly([v[0] + Math.sign(c[0] - v[0]), v[1] + Math.sign(c[1] - v[1])], S.inn))) w.push('部屋の外に出ています'); }
+  } else {
+    const b = beamBand(r, q); if (b && (b.a0 < -1 || b.a1 > b.far + 1)) w.push('部屋の外に出ています');
+  }
+  return w;
+}
+
 // ---------- iPad の中に残す ----------
 const LKEY = id => 'jissoku2:site:' + id;
 function save() {
@@ -664,6 +784,15 @@ function rot90(r) {                      // 図を右に90°回す（実物は�
     if (best) o.side = best[1];
   }
   if (r.stair) { r.stair.start = {tl: 'tr', tr: 'br', br: 'bl', bl: 'tl'}[r.stair.start || 'tl']; r.stair.dir = r.stair.dir === 'v' ? 'h' : 'v'; }   // 階段も一緒に回す
+  for (const q of r.parts || []) {         // 柱型・袖壁は同じ壁へ、独立柱・梁型は向きと測る壁を回す（右に90°：上→右・右→下・下→左・左→上）
+    if (isWallPart(q)) { const m = q.side && mids[q.side]; if (!m) continue; let best = null;
+      for (const w of ws) { const c = [w.A[0] + w.d[0] * w.L / 2, w.A[1] + w.d[1] * w.L / 2], dd = Math.hypot(c[0] - m[0], c[1] - m[1]); if (!best || dd < best[0]) best = [dd, w.id]; }
+      if (best) q.side = best[1]; continue; }
+    const RT = {top: 'right', right: 'bottom', bottom: 'left', left: 'top'};
+    if (q.kind === 'post') { const fx = RT[q.fy || 'top'], fy = RT[q.fx || 'left'];
+      [q.fx, q.fy, q.dx, q.dy, q.w, q.dp] = [fx, fy, q.dy, q.dx, q.dp, q.w]; }
+    else { q.dir = q.dir === 'v' ? 'h' : 'v'; q.from = RT[q.from || 'top']; }
+  }
   for (const e of r.eq || []) {            // 設備：壁の物は同じ壁へ、天井の物は位置を回す
     if (isCeil(e)) { if (e.cx != null && e.cy != null) { const off = ceilOff(r), xi = e.cx - off, yi = e.cy - off; [e.cx, e.cy] = [Math.round(H0 - yi + off), Math.round(xi + off)]; } continue; }
     const m = e.side && mids[e.side]; if (!m) continue;
@@ -717,7 +846,9 @@ function draw() {
   // ③扉・窓・開口の所は壁を抜いて、両はしに線
   for (const z of segs) pg([at(z.g, z.s0, 2 / V.s), at(z.g, z.s1, 2 / V.s), at(z.g, z.s1, -t - 2 / V.s), at(z.g, z.s0, -t - 2 / V.s)], '#fff');
   for (const z of segs) { const c = z.p.ph ? '#90a4ae' : '#111'; ln(at(z.g, z.s0, 0), at(z.g, z.s0, -t), c, 1.1); ln(at(z.g, z.s1, 0), at(z.g, z.s1, -t), c, 1.1); }
+  for (const p of PL) drawParts(p);
   for (const p of PL) drawRoom(p);
+  if (sel && sel.t === 'room' && sel.tap) { const p = PL.find(q => q.r.id === sel.id); if (p) { const [x, y] = P([p.ox + sel.tap[0], p.oy + sel.tap[1]]); out.push(`<circle cx="${x}" cy="${y}" r="7" fill="none" stroke="#ef6c00" stroke-width="2.4"/><circle cx="${x}" cy="${y}" r="2" fill="#ef6c00"/>`); } }
   svg.innerHTML = out.join('');
 }
 let JN = {};
@@ -815,6 +946,52 @@ function drawStair(p) {                  // 階段：段の線・外形・矢印
   const e = path[path.length - 1], f = path[path.length - 2], dd = [e[0] - f[0], e[1] - f[1]], dl = Math.hypot(dd[0], dd[1]) || 1, ux = [dd[0] / dl, dd[1] / dl], al = 14 / V.s;
   pg([e, [e[0] - ux[0] * al - ux[1] * al * 0.4, e[1] - ux[1] * al + ux[0] * al * 0.4], [e[0] - ux[0] * al + ux[1] * al * 0.4, e[1] - ux[1] * al - ux[0] * al * 0.4]], c);
   tx([path[0][0], path[0][1]], so.down ? '下り' : '上り', fpx(120, 12, 15), c, 0, 'font-weight="bold"');
+}
+function partsOf(r) {                    // 入力中の柱型などは、入力中の形で描く
+  const ed = sel && sel.t === 'part' && sel.rid === r.id ? sel.draft : null;
+  const qs = (r.parts || []).filter(q => !ed || q.id !== ed.id).map(q => ({q, ed: false}));
+  if (ed) qs.push({q: ed, ed: true});
+  return qs;
+}
+function partPoly(p, q) {                // 柱型・袖壁・独立柱の形（図の上）：{fill（壁の色でぬる所）, edges（線）, hitP（触る所）, lab（字の場所）}
+  const r = p.r, t = T();
+  if (isWallPart(q)) {
+    const sp = partSpan(r, q); if (!sp || !q.d) return null;
+    const g = geo(p, q.side), e0 = sp.s0 <= 0.5, e1 = sp.s1 >= g.L - 0.5;
+    const f0 = e0 ? sp.s0 - t / 2 : sp.s0, f1 = e1 ? sp.s1 + t / 2 : sp.s1;   // 角にぴったりなら、となりの壁の中までぬる（間の線を消す）
+    const edges = [[at(g, sp.s0, q.d), at(g, sp.s1, q.d)]];
+    if (!e0) edges.push([at(g, sp.s0, 0), at(g, sp.s0, q.d)]);
+    if (!e1) edges.push([at(g, sp.s1, 0), at(g, sp.s1, q.d)]);
+    return {fill: [at(g, f0, -t / 2), at(g, f1, -t / 2), at(g, f1, q.d), at(g, f0, q.d)], edges,
+      hitP: [at(g, sp.s0, 0), at(g, sp.s1, 0), at(g, sp.s1, q.d), at(g, sp.s0, q.d)], g, sp};
+  }
+  if (q.kind === 'post') {
+    const pr = postRect(r, q) || (q.dx != null && q.dy != null ? postRect(r, {...q, w: q.w || 150, dp: q.dp || 150}) : null); if (!pr) return null;   // 大きさがまだなら、仮の 150 角
+    const w = pr.map(([x, y]) => [p.ox + x, p.oy + y]);
+    return {fill: w, edges: w.map((v, i) => [v, w[(i + 1) % 4]]), hitP: w};
+  }
+  return null;
+}
+function drawParts(p) {                  // 柱型・袖壁・独立柱は壁の色でぬって線、梁型は点線（2026-12-03 信明さん）
+  const r = p.r, S = shapeOf(r); if (!S) return;
+  for (const {q, ed} of partsOf(r)) {
+    const isSel = ed || (sel && sel.t === 'part' && sel.rid === r.id && sel.draft && sel.draft.id === q.id);
+    const c = isSel ? '#ef6c00' : '#111', bad = q.approx || partMiss(r, q).length, lc = bad ? '#d32f2f' : isSel ? '#ef6c00' : '#37474f';
+    if (q.kind === 'beam') {
+      const b = beamBand(r, q); if (!b) continue;
+      const W2 = (u, a) => q.dir === 'v' ? [p.ox + a, p.oy + u] : [p.ox + u, p.oy + a];
+      let mid = null;
+      for (const a of [b.a0, b.a1]) for (const [u0, u1] of clipLine(S.inn, q.dir, a)) { ln(W2(u0, a), W2(u1, a), isSel ? '#ef6c00' : '#455a64', 1.3, 'stroke-dasharray="9 5"'); if (!mid) mid = (u0 + u1) / 2; }
+      if (mid != null) { const cc = polyCentroid(S.inn), u = q.dir === 'v' ? cc[1] : cc[0]; tx(W2(u + Math.min(S.W, S.H) * 0.22, (b.a0 + b.a1) / 2), partText(q) + (q.approx ? '（だいたい）' : ''), fpx(90, 10, 13), lc, q.dir === 'v' ? -90 : 0); }
+      continue;
+    }
+    const pp = partPoly(p, q);
+    if (!pp) { if (isWallPart(q) && q.side && wallIds(r).includes(q.side)) { const g = geo(p, q.side); tx(at(g, g.L / 2, 380), `${PK[q.kind]}（${partMiss(r, q).join('・') || '数字'}がまだ）`, fpx(100, 10, 14), '#d32f2f', wallRot(g)); } continue; }
+    pg(pp.fill, '#cfd8dc');
+    for (const [a, b2] of pp.edges) ln(a, b2, c, 1.6);
+    if (pp.g) tx(at(pp.g, (pp.sp.s0 + pp.sp.s1) / 2, q.d + 18 / V.s), partText(q) + (q.approx ? '（だいたい）' : ''), fpx(90, 10, 13), lc, wallRot(pp.g));
+    else { const cc = polyCentroid(pp.fill), hh = Math.max(...pp.fill.map(v => v[1])); tx([cc[0], hh + 14 / V.s], partText(q) + (q.approx ? '（だいたい）' : ''), fpx(90, 10, 13), lc); }
+  }
 }
 function eqOf(r) {                      // 入力中の設備は、入力中の形で描く
   const ed = sel && sel.t === 'eq' && sel.rid === r.id ? sel.draft : null;
@@ -1015,6 +1192,9 @@ function hit(w, wallOnly, prefer) {     // prefer：くっついた壁を触っ�
   if (!wallOnly) for (const p of pl) for (const e of p.r.eq || []) {      // 設備の印
     const q = eqPos(p, e); if (q && Math.hypot(q.w[0] - w[0], q.w[1] - w[1]) < 16 / V.s) return {k: 'eq', p, e};
   }
+  if (!wallOnly) for (const p of pl) for (const q of p.r.parts || []) {   // 柱型・袖壁・独立柱（梁型は一覧から）
+    const pp = q.kind !== 'beam' && partPoly(p, q); if (pp && inPoly(w, pp.hitP)) return {k: 'part', p, q};
+  }
   if (!wallOnly) for (const p of pl) for (const o of p.r.openings) {
     const sp = span(p.r, o); if (!sp) continue;
     const [s, n] = local(geo(p, o.side), w);
@@ -1043,6 +1223,18 @@ function approxPos(r, side, s, d) {       // 触った所から、近い方の�
   d.approx = true;
 }
 function onTap(wx, wy) {
+  if (sel && sel.t === 'part') {         // 柱型などの入力中：柱型・袖壁は壁を、独立柱・梁型は部屋の中を触ると、場所が入る
+    const d = sel.draft, p = PL.find(q => q.r.id === sel.rid);
+    if (!isWallPart(d)) {
+      if (p && inPoly([wx, wy], innW(p))) { partTap(p.r, d, wx - p.ox, wy - p.oy); panel(); draw(); }
+      else toast('部屋の中を触ってください（または「決める」か「やめる」）');
+      return;
+    }
+    const h = hit([wx, wy], true, sel.rid);
+    if (h && h.p.r.id === sel.rid && h.k === 'wall') { d.side = h.side; if ((d.pos || 'dist') === 'dist' && (d.dist == null || d.approx)) partApprox(h.p.r, h.side, h.s, d); panel(); draw(); }
+    else toast('入力中です。「決める」か「やめる」を押してください');
+    return;
+  }
   if (sel && sel.t === 'eq') {           // 設備の入力中：壁の物は壁を、天井の物は部屋の中を触ると、場所が入る
     const d = sel.draft, p = PL.find(q => q.r.id === sel.rid);
     if (isCeil(d)) {
@@ -1067,8 +1259,9 @@ function onTap(wx, wy) {
   if (!h) sel = null;
   else if (h.k === 'op') sel = {t: 'op', rid: h.p.r.id, draft: clone(h.o), isNew: false};
   else if (h.k === 'eq') sel = {t: 'eq', rid: h.p.r.id, draft: clone(h.e), isNew: false};
+  else if (h.k === 'part') sel = {t: 'part', rid: h.p.r.id, draft: clone(h.q), isNew: false};
   else if (h.k === 'wall') sel = {t: 'wall', rid: h.p.r.id, side: h.side, s: h.s};
-  else sel = {t: 'room', id: h.p.r.id};
+  else sel = {t: 'room', id: h.p.r.id, tap: shapeOf(h.p.r) ? [wx - h.p.ox, wy - h.p.oy] : null};   // 触った所に、独立柱・梁型を足せる
   refresh();
 }
 
@@ -1093,6 +1286,12 @@ function checks(onlyRoom) {               // 測り忘れ・おかしい所
       else if (g && g.n2 < 0) res.push([go, `${nm}：階段の曲がるまでの段数が多すぎます`]);
       else if (g && !g.fits) res.push([go, `${nm}：階段が部屋に入りません（数字か、上り始めの角・向きを確かめてください）`]);
       if (r.stair.fh && r.stair.rise && r.stair.n && Math.abs(r.stair.rise * r.stair.n - r.stair.fh) > 10) res.push([go, `${nm}：階高が、蹴上げ×段数 ${fmt(r.stair.rise * r.stair.n)} と、測った ${fmt(r.stair.fh)} で ${fmt(Math.abs(r.stair.rise * r.stair.n - r.stair.fh))} ちがいます`]);
+    }
+    for (const q of r.parts || []) {     // 柱型・袖壁・独立柱・梁型
+      const where = isWallPart(q) ? (q.side && wallIds(r).includes(q.side) ? wname(r, q.side) + 'の壁' : '') : '部屋の中', g4 = `part:${r.id}:${q.id}`;
+      const m = partMiss(r, q); if (m.length) res.push([g4, `${nm} ${where}の${PK[q.kind]}：${m.join('・')}がまだ`]);
+      if (q.approx) res.push([g4, `${nm} ${where}の${PK[q.kind]}：位置がだいたいのまま`]);
+      for (const w of partWarn(r, q)) res.push([g4, `${nm} ${where}の${PK[q.kind]}：${w}`]);
     }
     for (const e of r.eq || []) {        // 設備
       const where = isCeil(e) ? '天井' : (e.side && wallIds(r).includes(e.side) ? wname(r, e.side) + 'の壁' : '');
@@ -1178,6 +1377,7 @@ function panel() {
   else if (sel.t === 'wall') el.innerHTML = wallHTML();
   else if (sel.t === 'op') el.innerHTML = opHTML();
   else if (sel.t === 'eq') el.innerHTML = eqHTML();
+  else if (sel.t === 'part') el.innerHTML = partHTML();
 }
 function siteHTML() {
   const s = D.settings, rs = D.rooms.filter(r => r.floor === floor);
@@ -1221,6 +1421,7 @@ function roomHTML(r) {
   }
   return `<button data-a="home" style="font-size:15px;min-height:40px">← 現場に戻る</button>
     <h2>部屋　${esc(r.name || '')}</h2>
+    ${sel && sel.tap ? `<div class="tapbox"><div class="hint">図の触った所（オレンジの丸）に足す</div><div class="btns" style="margin-top:4px"><button class="pri" data-a="tp.add" data-v="post">＋ 独立柱</button><button class="pri" data-a="tp.add" data-v="beam">＋ 梁型</button></div></div>` : ''}
     <div class="fld"><label>階</label>${seg('r.floor', [[1, '1階'], [2, '2階'], [3, '3階']], r.floor)}</div>
     <div class="fld"><label>部屋名</label>${seg('r.name', names.map(n => [n, esc(n)]), r.name, !r.name)}
       <div class="row" style="margin-top:8px"><input class="txt" data-k="r.name" value="${esc(r.name || '')}" placeholder="ほかの名前は、ここに書く" style="flex:1;width:auto"></div>
@@ -1236,6 +1437,7 @@ function roomHTML(r) {
     <div class="hint">下のボタンか、図の壁を触って足します。</div>
     <div class="btns" style="margin-top:4px"><button data-a="addop" data-v="door">＋ 扉</button><button data-a="addop" data-v="window">＋ 窓</button><button data-a="addop" data-v="open">＋ 開口</button></div>
     <div class="list">${ops}</div>
+    ${partListHTML(r)}
     ${eqListHTML(r)}
     ${stairHTML(r)}
     ${joinHTML(r)}
@@ -1394,6 +1596,55 @@ function stairHTML(r) {                  // 部屋の欄の「階段」
     <div class="hint" id="st_info">${stairInfo(r)}</div>
     <div class="btns"><button data-a="st.up" style="font-size:15px;min-height:42px">この階段を${r.floor + 1}階にも出す</button><button class="dan" data-a="st.del" style="font-size:15px;min-height:42px">階段を消す</button></div>`;
 }
+function partListHTML(r) {               // 部屋の欄の「柱型・袖壁・独立柱・梁型」
+  const qs = r.parts || [], b = q => `<button data-a="part" data-v="${q.id}">${esc(partText(q))}　${esc(partPosText(r, q))}</button>`;
+  let list = '';
+  for (const side of wallsSorted(r)) { const xs = qs.filter(q => isWallPart(q) && q.side === side); if (xs.length) list += `<div class="w">${wnameS(r, side)}の壁</div>` + xs.map(b).join(''); }
+  const ins = qs.filter(q => !isWallPart(q)); if (ins.length) list += `<div class="w">部屋の中・天井</div>` + ins.map(b).join('');
+  const others = qs.filter(q => isWallPart(q) && !wallIds(r).includes(q.side)); if (others.length) list += `<div class="w">壁がまだ</div>` + others.map(b).join('');
+  return `<h3>柱型・袖壁・独立柱・梁型</h3>
+    <div class="hint">柱型・袖壁は図の壁を、独立柱・梁型は図の部屋の中を触っても足せます。床面積からは引きません。</div>
+    <div class="btns" style="margin-top:4px">${Object.entries(PK).map(([k, v]) => `<button data-a="addpart" data-v="${k}" style="font-size:15px;min-height:42px;padding:6px 10px">＋ ${v}</button>`).join('')}</div>
+    <div class="list">${list}</div>`;
+}
+function partHTML() {                    // 柱型・袖壁・独立柱・梁型を足す・直す
+  const d = sel.draft, r = room(sel.rid), n = sideNames(r), wp = isWallPart(d), basis = isShin(r) ? '通り芯' : (wp ? '角' : '壁の面');
+  const fld = (k, l, miss) => `<div class="fld"><label>${l}</label><div class="row">${inp('q.' + k, d[k], '', miss)}<span class="unit">mm</span></div></div>`;
+  const hnum = d.h != null || d._hnum;
+  const hfld = `<div class="fld"><label>高さ</label>${seg('q.hfull', [['true', '天井まで'], ['false', '数字で入れる']], hnum ? 'false' : 'true')}
+    ${hnum ? `<div class="row" style="margin-top:8px">${inp('q.h', d.h, '', d.h == null)}<span class="unit">mm（床から）</span></div>` : ''}</div>`;
+  const ap = d.approx ? '<span class="unit" style="color:#d32f2f">だいたいの数字です</span>' : '';
+  let h = `<h2>${PK[d.kind]}を${sel.isNew ? '足す' : '直す'}　<small style="font-size:15px;color:#607d8b">${esc(r.name || '')}</small></h2>`;
+  if (wp) {
+    const pos = d.pos || 'dist';
+    h += `<div class="fld"><label>どの壁か（図の壁を触っても選べます）</label>${seg('q.side', wallsSorted(r).map(s2 => [s2, wnameS(r, s2)]), d.side, !d.side)}</div>
+      ${d.kind === 'col' ? fld('w', '幅（壁にそった長さ）', !d.w) : ''}
+      ${fld('d', d.kind === 'col' ? '壁からの出' : '壁からの出（袖壁の長さ）', !d.d)}
+      ${d.kind === 'sode' ? fld('t', `厚み（空なら現場の壁厚 ${T()}）`, false) : ''}
+      <div class="fld"><label>付ける位置</label>${seg('q.pos', [['dist', '寄り寸法で入れる'], ['cl', '左の角にぴったり'], ['cr', '右の角にぴったり'], ...(d.kind === 'col' ? [['center', '壁の真ん中']] : [])], pos)}</div>
+      ${pos === 'dist' ? `<div class="fld"><label>寄り寸法（部屋の中からこの壁を見て、${basis}から${PK[d.kind]}の近い方の面まで）</label>
+        ${seg('q.from', [['left', `左の${basis}から`], ['right', `右の${basis}から`]], d.from)}
+        <div class="row" style="margin-top:8px">${inp('q.dist', d.dist, '', d.dist == null || d.approx)}<span class="unit">mm</span>${ap}</div></div>` : ''}
+      ${hfld}`;
+  } else if (d.kind === 'post') {
+    h += `<div class="hint">図の部屋の中を触ると、その場所に置けます（だいたいの数字が入ります）。測ったら数字を直してください。</div>
+      ${fld('w', `大きさ：${n.left}・${n.right}の向きの長さ（図の横）`, !d.w)}${fld('dp', `大きさ：${n.top}・${n.bottom}の向きの長さ（図の縦）`, !d.dp)}
+      <div class="fld"><label>位置（図の横）：${basis}から柱の近い面まで</label>${seg('q.fx', [['left', `${n.left}の壁から`], ['right', `${n.right}の壁から`]], d.fx)}
+        <div class="row" style="margin-top:8px">${inp('q.dx', d.dx, '', d.dx == null || d.approx)}<span class="unit">mm</span>${ap}</div></div>
+      <div class="fld"><label>位置（図の縦）：${basis}から柱の近い面まで</label>${seg('q.fy', [['top', `${n.top}の壁から`], ['bottom', `${n.bottom}の壁から`]], d.fy)}
+        <div class="row" style="margin-top:8px">${inp('q.dy', d.dy, '', d.dy == null || d.approx)}<span class="unit">mm</span></div></div>
+      ${hfld}`;
+  } else {
+    const fr = d.dir === 'v' ? [['left', `${n.left}の壁から`], ['right', `${n.right}の壁から`]] : [['top', `${n.top}の壁から`], ['bottom', `${n.bottom}の壁から`]];
+    h += `<div class="hint">図の部屋の中を触ると、その場所に置けます（だいたいの数字が入ります）。平面図には点線で描きます。</div>
+      <div class="fld"><label>向き</label>${seg('q.dir', [['h', `${axisName(r, 'h')}に通る（図の横）`], ['v', `${axisName(r, 'v')}に通る（図の縦）`]], d.dir)}</div>
+      ${fld('w', '梁の幅', !d.w)}${fld('drop', '天井からの下がり', !d.drop)}
+      <div class="fld"><label>位置：${basis}から梁の近い面まで</label>${seg('q.from', fr, d.from)}
+        <div class="row" style="margin-top:8px">${inp('q.dist', d.dist, '', d.dist == null || d.approx)}<span class="unit">mm</span>${ap}</div></div>`;
+  }
+  return h + `<p class="warn" id="q_warn">${esc(partWarn(r, d).join('。'))}</p>
+    <div class="btns"><button class="pri" data-a="q.ok">決める</button><button data-a="q.cancel">やめる</button>${sel.isNew ? '' : '<button class="dan" data-a="q.del">消す</button>'}</div>`;
+}
 function eqListHTML(r) {                 // 部屋の欄の「設備」
   const es = r.eq || [];
   let list = '';
@@ -1441,6 +1692,8 @@ function wallHTML() {
     <div class="btns"><button class="pri" data-a="w.add" data-v="door">扉を足す</button><button class="pri" data-a="w.add" data-v="window">窓を足す</button><button class="pri" data-a="w.add" data-v="open">開口を足す</button></div>
     <div class="hint" style="margin-top:8px">設備を足す</div>
     <div class="btns" style="margin-top:2px">${Object.entries(EQK).filter(([k, v]) => v.p === 'wall').map(([k, v]) => `<button data-a="w.eq" data-v="${k}" style="font-size:15px;min-height:42px;padding:6px 10px">${v.n}</button>`).join('')}</div>
+    <div class="hint" style="margin-top:8px">柱型・袖壁を足す</div>
+    <div class="btns" style="margin-top:2px"><button data-a="w.part" data-v="col" style="font-size:15px;min-height:42px;padding:6px 10px">柱型</button><button data-a="w.part" data-v="sode" style="font-size:15px;min-height:42px;padding:6px 10px">袖壁</button></div>
     <div class="hint" style="margin-top:12px">寄り寸法は、触った所からだいたいの数字を入れます。測った数字に直してください。</div>`;
 }
 function opHTML() {
@@ -1504,6 +1757,7 @@ $('#side').addEventListener('click', e => {
     const nr = clone(r); nr.id = uid(); delete nr.pos;
     nr.openings = nr.openings.map(o => ({...o, id: uid()}));
     nr.eq = (nr.eq || []).map(e => ({...e, id: uid()}));
+    nr.parts = (nr.parts || []).map(q => ({...q, id: uid()}));
     const names = D.rooms.map(x => x.name), m = (r.name || '部屋').match(/^(.*?)(\d*)$/);
     let k = m[2] ? +m[2] + 1 : 2; while (names.includes(m[1] + k)) k++;
     nr.name = m[1] + k;
@@ -1549,6 +1803,21 @@ $('#side').addEventListener('click', e => {
     floor = nr.floor; sel = {t: 'room', id: nr.id}; fit();
     toast(`${nr.floor}階の同じ所に「階段」を作りました（下りで描きます）`);
   }
+  else if (a === 'addpart') sel = {t: 'part', rid: r.id, draft: newPart(v), isNew: true};
+  else if (a === 'tp.add') { const d = newPart(v); if (sel.tap) partTap(r, d, sel.tap[0], sel.tap[1]); sel = {t: 'part', rid: r.id, draft: d, isNew: true}; }
+  else if (a === 'w.part') { const d = newPart(v, sel.side); partApprox(r, sel.side, sel.s, d); sel = {t: 'part', rid: r.id, draft: d, isNew: true}; }
+  else if (a === 'part') sel = {t: 'part', rid: r.id, draft: clone((r.parts || []).find(q => q.id === v)), isNew: false};
+  else if (a === 'q.side' || a === 'q.from' || a === 'q.fx' || a === 'q.fy' || a === 'q.pos') sel.draft[a.slice(2)] = v;
+  else if (a === 'q.dir') { const d = sel.draft; d.dir = v; d.from = v === 'v' ? 'left' : 'top'; if (d._tap && d.approx) partTap(r, d, d._tap[0], d._tap[1]); else d.dist = null; }
+  else if (a === 'q.hfull') { if (v === 'true') { sel.draft.h = null; sel.draft._hnum = false; } else sel.draft._hnum = true; }
+  else if (a === 'q.ok') {
+    const d = sel.draft;
+    if (isWallPart(d) && !d.side) { $('#q_warn').textContent = 'どの壁か選んでください'; return; }
+    change(() => { r.parts = r.parts || []; const i = r.parts.findIndex(q => q.id === d.id); const q = cleanPart(d); if (i >= 0) r.parts[i] = q; else r.parts.push(q); });
+    sel = {t: 'room', id: r.id};
+  }
+  else if (a === 'q.cancel') sel = {t: 'room', id: r.id};
+  else if (a === 'q.del') { if (!confirm('この' + PK[sel.draft.kind] + 'を消しますか？（「元に戻す」で戻せます）')) return; change(() => r.parts = (r.parts || []).filter(q => q.id !== sel.draft.id)); sel = {t: 'room', id: r.id}; }
   else if (a === 'w.eq') { const d = newEq(v, sel.side); eqApprox(r, sel.side, sel.s, d); sel = {t: 'eq', rid: r.id, draft: d, isNew: true}; }
   else if (a === 'eq') sel = {t: 'eq', rid: r.id, draft: clone((r.eq || []).find(e => e.id === v)), isNew: false};
   else if (a === 'e.type' || a === 'e.side' || a === 'e.from') sel.draft[a.slice(2)] = v;
@@ -1581,7 +1850,8 @@ $('#side').addEventListener('click', e => {
     const [k, rid, oid] = v.split(':'), rr = room(rid);
     if (rr.floor !== floor) { floor = rr.floor; fit(); }
     sel = k === 'op' ? {t: 'op', rid, draft: clone(rr.openings.find(o => o.id === oid)), isNew: false}
-      : k === 'eq' ? {t: 'eq', rid, draft: clone((rr.eq || []).find(e => e.id === oid)), isNew: false} : {t: 'room', id: rid};
+      : k === 'eq' ? {t: 'eq', rid, draft: clone((rr.eq || []).find(e => e.id === oid)), isNew: false}
+      : k === 'part' ? {t: 'part', rid, draft: clone((rr.parts || []).find(q => q.id === oid)), isNew: false} : {t: 'room', id: rid};
   }
   else if (a === 's.pillar') change(() => { D.settings.pillar = v; if (PILLAR[v]) D.settings.wall_t = PILLAR[v][1]; });
   else if (a === 's.module') change(() => D.settings.module = +v);
@@ -1605,6 +1875,18 @@ $('#side').addEventListener('input', e => {
   if (k.startsWith('st.')) {               // 階段の数字
     const r2 = room(sel.id); r2.stair[k.slice(3)] = num(val); e.target.classList.toggle('miss', (k === 'st.n' || k === 'st.n1') && !num(val));
     if ($('#st_info')) $('#st_info').innerHTML = stairInfo(r2); draw(); return;
+  }
+  if (k.startsWith('q.')) {                // 柱型などの数字（寄り寸法・位置は 0 も入る）
+    const f = k.slice(2), z = val.trim() === '0' && ['dist', 'dx', 'dy'].includes(f);
+    sel.draft[f] = z ? 0 : num(val);
+    if (f === 'dist' || f === 'dx' || f === 'dy') sel.draft.approx = false;
+    else if ((f === 'w' || f === 'dp') && sel.draft.approx && sel.draft._tap) {   // だいたいの位置のときは、触った所が真ん中になるように直す
+      partTap(room(sel.rid), sel.draft, ...sel.draft._tap);
+      for (const k2 of ['dist', 'dx', 'dy']) { const el = document.querySelector(`[data-k="q.${k2}"]`); if (el) el.value = sel.draft[k2] ?? ''; }
+    }
+    e.target.classList.toggle('miss', f !== 't' && sel.draft[f] == null);
+    if ($('#q_warn')) $('#q_warn').textContent = partWarn(room(sel.rid), sel.draft).join('。');
+    draw(); return;
   }
   if (k.startsWith('e.')) {                // 設備の数字（高さは 0 も入る）
     const f = k.slice(2); sel.draft[f] = val.trim() === '0' && f === 'h' ? 0 : num(val);
@@ -1656,7 +1938,7 @@ $('#side').addEventListener('input', e => {
   draw();
 });
 $('#side').addEventListener('change', e => {
-  const k = e.target.dataset.k; if (!k || k.startsWith('d.') || k.startsWith('e.') || snap == null) return;
+  const k = e.target.dataset.k; if (!k || k.startsWith('d.') || k.startsWith('e.') || k.startsWith('q.') || snap == null) return;
   if (JSON.stringify(D) !== snap) { hist.push(snap); if (hist.length > 100) hist.shift(); dirty = true; save(); const c = $('#chk'); if (c && sel && sel.t === 'room') c.outerHTML = chkHTML(checks(sel.id)); }
   snap = null;
 });
@@ -1668,8 +1950,8 @@ $('#side').addEventListener('keydown', e => {      // 「次へ」で次の入�
 });
 function refresh() { if (D && sel && sel.t === 'room' && !room(sel.id)) sel = null; panel(); draw(); if (D) save(); }
 
-$('#b_home').onclick = () => { if (sel && sel.t === 'eq') { toast('入力中の' + eqName(sel.draft) + 'を「決める」か「やめる」にしてください'); return; } if (sel && sel.t === 'op') { toast('入力中の' + CAT[sel.draft.cat] + 'を「決める」か「やめる」にしてください'); return; } showStart(); };
-$('#b_undo').onclick = () => { if (!hist.length) return; D = JSON.parse(hist.pop()); dirty = true; if (sel && (sel.t === 'op' || sel.t === 'eq')) sel = {t: 'room', id: sel.rid}; refresh(); };
+$('#b_home').onclick = () => { if (sel && sel.t === 'part') { toast('入力中の' + PK[sel.draft.kind] + 'を「決める」か「やめる」にしてください'); return; } if (sel && sel.t === 'eq') { toast('入力中の' + eqName(sel.draft) + 'を「決める」か「やめる」にしてください'); return; } if (sel && sel.t === 'op') { toast('入力中の' + CAT[sel.draft.cat] + 'を「決める」か「やめる」にしてください'); return; } showStart(); };
+$('#b_undo').onclick = () => { if (!hist.length) return; D = JSON.parse(hist.pop()); dirty = true; if (sel && (sel.t === 'op' || sel.t === 'eq' || sel.t === 'part')) sel = {t: 'room', id: sel.rid}; refresh(); };
 $('#b_fit').onclick = () => { fit(); draw(); };
 $('#b_save').onclick = () => saveDrive();
 window.addEventListener('resize', () => { if (D) { fit(); draw(); } });
