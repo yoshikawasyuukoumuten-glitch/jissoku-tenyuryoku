@@ -33,7 +33,7 @@ button:disabled{opacity:.35}
 #floors button{min-height:44px;font-size:16px;padding:6px 14px;background:#f5f5f5}
 #floors button.on{background:#fff3e0;border:2px solid var(--sel);font-weight:bold}
 #rcol{width:400px;display:flex;flex-direction:column;background:#fff;border-left:1px solid #b0bec5;min-height:0}
-#vbar{padding:8px 12px 6px;border-bottom:2px solid #90caf9;background:#e3f2fd}
+#vbar{display:none;padding:8px 12px 6px;border-bottom:2px solid #90caf9;background:#e3f2fd}
 #vbar textarea{width:100%;font:inherit;font-size:17px;padding:6px 8px;border:2px solid #64b5f6;border-radius:8px;resize:none;-webkit-user-select:text;user-select:text}
 #vbar .vrow{display:flex;gap:6px;align-items:center}
 #vbar button{min-height:40px;font-size:15px;padding:4px 12px}
@@ -107,7 +107,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/03-17';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/03-18';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -115,8 +115,16 @@ $('#ver').textContent = '版 ' + VER;
 // ---------- 道具 ----------
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const fmt = v => v == null ? '' : Math.round(v).toLocaleString('en-US');
+// 数字の欄に声で入れたとき（2026-12-03 信明さん「入力する所を触って、そこだけ声で」）：「千六百九十」「1690ミリ。」「ゼロ」も数字にする
+function spokenNum(s) {
+  if (s == null) return s;
+  const t = kanjiNum(String(s).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/ゼロ|ぜろ|れい/g, '0'))
+    .replace(/ミリ|みり|mm|ｍｍ|です|[、。，．,\s]/gi, '');
+  return /^\d+$/.test(t) ? t : String(s);
+}
 function num(s) {                       // 「2,820」「２８２０」「2820mm」も読む。空・読めないのは null
   if (s == null) return null;
+  s = spokenNum(s);
   s = String(s).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[,，\s]|mm|ｍｍ/gi, '').replace(/．/g, '.');
   if (s === '') return null;
   const v = Math.round(Number(s));
@@ -2287,7 +2295,7 @@ function eqListHTML(r) {                 // 部屋の欄の「設備」
 }
 function eqHTML() {                      // 設備を足す・直す
   const d = sel.draft, r = room(sel.rid), k = EQK[d.kind], ceil = isCeil(d), basis = !eqFace(r, d) ? '通り芯' : (ceil ? '壁の面' : '角');
-  let h = `<h2>${k.n}を${sel.isNew ? '足す' : '直す'}　<small style="font-size:15px;color:#607d8b">${esc(r.name || '')}</small></h2>`;
+  let h = `<h2>${k.n}を${sel.isNew ? '足す' : '直す'}　<small style="font-size:15px;color:#607d8b">${esc(r.name || '')}</small></h2><div class="hint">数字の欄を触って、キーボードのマイク🎤で数字だけ言っても入ります（例：「1690」）。</div>`;
   if (k.t.length > 1) h += `<div class="fld"><label>種類</label>${seg('e.type', k.t.map(x => [x, x]), d.type, !d.type)}</div>`;
   if (!ceil) {
     h += `<div class="fld"><label>どの壁か（図の壁を触っても選べます）</label>${seg('e.side', wallsSorted(r).map(s2 => [s2, wnameS(r, s2)]), d.side, !d.side)}</div>
@@ -2325,7 +2333,7 @@ function wallHTML() {
 function opHTML() {
   const d = sel.draft, r = room(sel.rid), c = d.cat;
   const types = c === 'door' ? DOORS : c === 'window' ? WINDOWS : null;
-  return `<h2>${CAT[c]}を${sel.isNew ? '足す' : '直す'}　<small style="font-size:15px;color:#607d8b">${esc(r.name || '')}</small></h2>
+  return `<h2>${CAT[c]}を${sel.isNew ? '足す' : '直す'}　<small style="font-size:15px;color:#607d8b">${esc(r.name || '')}</small></h2><div class="hint">数字の欄を触って、キーボードのマイク🎤で数字だけ言っても入ります（例：「1690」）。</div>
     ${types ? `<div class="fld"><label>種類</label>${seg('d.type', types.map(x => [x, x]), d.type, !d.type)}</div>` : ''}
     <div class="fld"><label>どの壁か（図の壁を触っても選べます）</label>${seg('d.side', wallsSorted(r).map(s => [s, `${wnameS(r, s)}　${wlenE(r, s) ? fmt(wlenE(r, s)) : ''}`]), d.side, !d.side)}</div>
     ${needHinge(d) ? `<div class="fld"><label>${isOyako(d) ? '親扉（大きい方）の吊り元' : '吊り元'}（ちょうつがい側）。部屋の中から見て</label>${seg('d.hinge', [['left', '左'], ['right', '右']], d.hinge, !d.hinge)}</div>` : ''}
@@ -2561,7 +2569,7 @@ let snap = null;
 $('#side').addEventListener('focusin', e => { if (e.target.dataset.k) snap = JSON.stringify(D); });
 $('#side').addEventListener('input', e => {
   const k = e.target.dataset.k; if (!k) return;
-  const val = e.target.value;
+  const val = e.target.getAttribute('inputmode') === 'numeric' ? spokenNum(e.target.value) : e.target.value;   // 声で入れた「1690ミリ。」なども数字に
   if (k.startsWith('st.')) {               // 階段の数字
     const r2 = room(sel.id); r2.stair[k.slice(3)] = num(val); e.target.classList.toggle('miss', (k === 'st.n' || k === 'st.n1') && !num(val));
     if ($('#st_info')) $('#st_info').innerHTML = stairInfo(r2); draw(); return;
@@ -2647,6 +2655,7 @@ $('#side').addEventListener('input', e => {
   draw();
 });
 $('#side').addEventListener('change', e => {
+  if (e.target.getAttribute('inputmode') === 'numeric') { const v = spokenNum(e.target.value); if (v !== e.target.value) e.target.value = v; }   // 欄の字も数字に直して見せる
   const k = e.target.dataset.k; if (!k || k.startsWith('d.') || k.startsWith('e.') || k.startsWith('q.') || k.startsWith('cl.') || snap == null) return;
   if (JSON.stringify(D) !== snap) { hist.push(snap); if (hist.length > 100) hist.shift(); dirty = true; save(); const c = $('#chk'); if (c && sel && sel.t === 'room') c.outerHTML = chkHTML(checks(sel.id)); }
   snap = null;
