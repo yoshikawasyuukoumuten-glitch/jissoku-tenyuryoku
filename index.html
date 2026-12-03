@@ -113,7 +113,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/03-21';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/03-22';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -1901,6 +1901,12 @@ function onTap(wx, wy) {
     else toast('入力中です。「決める」か「やめる」を押してください');
     return;
   }
+  if (sel && sel.t === 'op' && sel.copy) {  // コピー中：この階のどの部屋の壁でも、触った壁と位置が入る（2026-12-03 信明さん「同じサッシがある場合コピーできると早い」）
+    const h = hit([wx, wy], true, sel.rid);
+    if (h && h.k === 'wall') { sel.rid = h.p.r.id; sel.draft.side = h.side; if (!sel.draft.center && !sel.draft.full) approxPos(h.p.r, h.side, h.s, sel.draft); sel.placed = true; panel(); draw(); }
+    else toast('付ける壁を触ってください（「やめる」でやめます）');
+    return;
+  }
   if (sel && sel.t === 'op') {           // 入力中：その部屋の壁を触ると、壁と位置が入る（ほかの窓などの上でも）
     const h = hit([wx, wy], true, sel.rid);
     if (h && h.p.r.id === sel.rid && h.k === 'wall') {
@@ -2445,8 +2451,9 @@ function wallHTML() {
 }
 function opHTML() {
   const d = sel.draft, r = room(sel.rid), c = d.cat;
+  const cp = sel.copy ? `<div class="tapbox" style="margin-bottom:8px"><b>コピー中</b>：${sel.placed || d.side ? `${esc(r.name || '部屋')}の${wnameS(r, d.side)}の壁に付けます。寄り寸法を測って直し、「決める」。ちがう壁なら、図でその壁を触り直す。` : '同じ物を付ける壁を、図で触ってください（ほかの部屋の壁でもよい）。種類・W・H・高さなどは同じです。'}</div>` : '';
   const types = c === 'door' ? DOORS : c === 'window' ? WINDOWS : null;
-  return `<h2>${CAT[c]}を${sel.isNew ? '足す' : '直す'}　<small style="font-size:15px;color:#607d8b">${esc(r.name || '')}</small></h2><div class="hint">数字の欄を触って、キーボードのマイク🎤で数字だけ言っても入ります（例：「1690」）。</div>
+  return `<h2>${CAT[c]}を${sel.copy ? 'コピーして足す' : sel.isNew ? '足す' : '直す'}　<small style="font-size:15px;color:#607d8b">${esc(r.name || '')}</small></h2>${cp}<div class="hint">数字の欄を触って、キーボードのマイク🎤で数字だけ言っても入ります（例：「1690」）。</div>
     ${types ? `<div class="fld"><label>種類</label>${seg('d.type', types.map(x => [x, x]), d.type, !d.type)}</div>` : ''}
     <div class="fld"><label>どの壁か（図の壁を触っても選べます）</label>${seg('d.side', wallsSorted(r).map(s => [s, `${wnameS(r, s)}　${wlenE(r, s) ? fmt(wlenE(r, s)) : ''}`]), d.side, !d.side)}</div>
     ${needHinge(d) ? `<div class="fld"><label>${isOyako(d) ? '親扉（大きい方）の吊り元' : '吊り元'}（ちょうつがい側）。部屋の中から見て</label>${seg('d.hinge', [['left', '左'], ['right', '右']], d.hinge, !d.hinge)}</div>` : ''}
@@ -2470,7 +2477,7 @@ function opHTML() {
     ${c === 'open' ? `<div class="fld"><label>床から開口の下までの高さ（腰がある開口だけ。床までの開口は空のまま）</label><div class="row">${inp('d.sill', d.sill)}<span class="unit">mm</span></div></div>
       <div class="fld"><label>枠（入口枠・額縁）</label>${seg('d.frame', [['true', 'あり'], ['false', 'なし']], d.frame, d.frame == null)}</div>` : ''}
     <p class="warn" id="d_warn">${esc(opWarn())}</p>
-    <div class="btns"><button class="pri" data-a="d.ok">決める</button><button data-a="d.cancel">やめる</button>${sel.isNew ? '' : '<button class="dan" data-a="d.del">消す</button>'}</div>`;
+    <div class="btns"><button class="pri" data-a="d.ok">決める</button>${sel.copy ? '<button class="pri" data-a="d.okcopy">決めて、続けてコピー</button>' : ''}<button data-a="d.cancel">やめる</button>${sel.isNew ? '' : `<button data-a="d.copy">コピーして、ほかの所にも付ける</button><button class="dan" data-a="d.del">消す</button>`}</div>`;
 }
 function sfullText(r, d) { return !r.ceiling ? '<span style="color:#d32f2f">部屋の天井高がまだです</span>' : !d.h ? '床から窓の下は、H を入れると 天井高−H で出ます' : `床から窓の下は 天井高 ${fmt(r.ceiling)} − H ${fmt(d.h)} ＝ ${fmt(opSill(r, d))}（自動。天井高を直すと一緒に変わります）`; }
 function oredoGroups(s0, s1) {            // 折れ戸のたたんだ形：[[始まり, 向き, 1枚の長さ]]。巾 1,200 をこえたら両側へたたむ（4枚折れ）
@@ -2651,7 +2658,7 @@ $('#side').addEventListener('click', e => {
   else if (a === 'e.del') { if (!confirm('この' + eqName(sel.draft) + 'を消しますか？（「元に戻す」で戻せます）')) return; change(() => r.eq = (r.eq || []).filter(e => e.id !== sel.draft.id)); sel = {t: 'room', id: r.id}; }
   else if (a === 'w.add') { const d = newOp(v, sel.side); approxPos(r, sel.side, sel.s, d); sel = {t: 'op', rid: r.id, draft: d, isNew: true}; }
   else if (a === 'op') sel = {t: 'op', rid: r.id, draft: clone(r.openings.find(o => o.id === v)), isNew: false};
-  else if (a.startsWith('d.') && a !== 'd.ok' && a !== 'd.cancel' && a !== 'd.del') {
+  else if (a.startsWith('d.') && a !== 'd.ok' && a !== 'd.cancel' && a !== 'd.del' && a !== 'd.copy' && a !== 'd.okcopy') {
     const k = a.slice(2); sel.draft[k] = (k === 'frame' || k === 'full' || k === 'center' || k === 'hfull' || k === 'sfull') ? v === 'true' : v;
   }
   else if (a === 'd.ok') {
@@ -2662,6 +2669,18 @@ $('#side').addEventListener('click', e => {
     sel = {t: 'room', id: r.id};
   }
   else if (a === 'd.cancel') sel = {t: 'room', id: r.id};
+  else if (a === 'd.copy' || a === 'd.okcopy') {      // 同じ物をコピーして、ほかの壁にも付ける（種類・W・H・高さ・吊元などは同じ。壁と寄り寸法は触って入れる）
+    const d = sel.draft;
+    if (a === 'd.okcopy') {
+      if (!d.type && d.cat !== 'open') { $('#d_warn').textContent = '種類を選んでください'; return; }
+      if (!d.side) { $('#d_warn').textContent = '付ける壁を、図で触ってください'; return; }
+      change(() => r.openings.push(cleanOp(d))); toast(`${r.name || '部屋'}に入れました。続けて、次の壁を触ってください`);
+    } else if (a === 'd.copy' && JSON.stringify(cleanOp(d)) !== JSON.stringify(cleanOp(r.openings.find(o => o.id === d.id) || {}))) {
+      if (!confirm('直した所があります。直したものを元にコピーしますか？（今の' + CAT[d.cat] + 'は直しません）')) return;
+    }
+    const nd = Object.assign(clone(d), {id: uid(), side: null, dist: null, approx: false});
+    sel = {t: 'op', rid: r.id, draft: nd, isNew: true, copy: true, placed: false};
+  }
   else if (a === 'd.del') { if (!confirm('この' + CAT[sel.draft.cat] + 'を消しますか？（「元に戻す」で戻せます）')) return; change(() => r.openings = r.openings.filter(o => o.id !== sel.draft.id)); sel = {t: 'room', id: r.id}; }
   else if (a === 'go') {
     const [k, rid, oid] = v.split(':'), rr = room(rid);
