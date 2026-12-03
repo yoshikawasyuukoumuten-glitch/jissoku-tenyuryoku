@@ -56,6 +56,11 @@ button:disabled{opacity:.35}
 .seg.miss button{border-color:var(--miss)}
 .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .voice textarea{width:100%;font-size:18px;padding:8px;border:2px solid #90caf9;border-radius:8px;box-sizing:border-box}
+.phs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+.phs button{display:flex;flex-direction:column;align-items:stretch;padding:4px;min-height:0;font-size:14px;text-align:left}
+.phs img{width:100%;height:110px;object-fit:cover;border-radius:6px;background:#eceff1}
+.phbig img{width:100%;max-height:52vh;object-fit:contain;background:#eceff1;border-radius:8px}
+.phmiss{height:80px;display:flex;align-items:center;justify-content:center;background:#eceff1;border-radius:6px;font-size:13px;color:#607d8b;padding:4px}
 .tapbox{border:2px solid #ef6c00;border-radius:10px;padding:6px 10px 10px;margin:6px 0 10px;background:#fff8e1}
 .warn{color:var(--miss);font-size:15px;line-height:1.5;min-height:1em;margin:8px 0 0}
 .list button{display:block;width:100%;text-align:left;margin:5px 0;font-size:16px;line-height:1.4}
@@ -103,11 +108,12 @@ button:disabled{opacity:.35}
   </div>
 </div>
 <input type="file" id="file" accept=".json,application/json" hidden>
+<input type="file" id="phfile" accept="image/*" multiple hidden>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/03-19';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/03-20';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -1232,6 +1238,11 @@ function rot90(r) {                      // 図を右に90°回す（実物は�
       [q.fx, q.fy, q.dx, q.dy, q.w, q.dp] = [fx, fy, q.dy, q.dx, q.dp, q.w]; }
     else { q.dir = q.dir === 'v' ? 'h' : 'v'; q.from = RT[q.from || 'top']; }
   }
+  for (const ph of r.photos || []) {       // 写真：同じ場所の壁へ
+    const m = ph.side && mids[ph.side]; if (!m) continue; let best = null;
+    for (const w of ws) { const c = [w.A[0] + w.d[0] * w.L / 2, w.A[1] + w.d[1] * w.L / 2], dd = Math.hypot(c[0] - m[0], c[1] - m[1]); if (!best || dd < best[0]) best = [dd, w.id]; }
+    if (best) ph.side = best[1];
+  }
   for (const e of r.eq || []) {            // 設備：壁の物は同じ壁へ、天井の物は位置を回す
     if (isCeil(e)) { if (e.cx != null && e.cy != null) { const off = eqOff(r, e), xi = e.cx - off, yi = e.cy - off; [e.cx, e.cy] = [Math.round(H0 - yi + off), Math.round(xi + off)]; } continue; }
     const m = e.side && mids[e.side]; if (!m) continue;
@@ -1240,6 +1251,95 @@ function rot90(r) {                      // 図を右に90°回す（実物は�
     if (best) e.side = best[1];
   }
 }
+// ---------- 写真（2026-12-03 信明さん：部屋と壁につなぐ・平面図に番号・PDF は A3 に 6 枚） ----------
+// データ：rooms[].photos = [{id, side（壁。部屋だけなら null）, memo, at, w, h, file, fid}]。写真そのものは iPad の中（IndexedDB）に置き、
+// 「保存」のときドライブの 実測 › 現場 › 写真 に入れる（file：ファイル名、fid：ドライブの id）。
+let phDB = null, phPend = null;
+const phURLs = {};
+function idb() {
+  if (!phDB) phDB = new Promise((res, rej) => { const q = indexedDB.open('jissoku2-photos', 1); q.onupgradeneeded = () => q.result.createObjectStore('p'); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+  return phDB;
+}
+async function idbPut(k, v) { const db = await idb(); return new Promise((res, rej) => { const tx = db.transaction('p', 'readwrite'); tx.objectStore('p').put(v, k); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); }); }
+async function idbGet(k) { const db = await idb(); return new Promise((res, rej) => { const q = db.transaction('p').objectStore('p').get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => rej(q.error); }); }
+function photoNums() {                   // 写真の番号：階の順 → 部屋の順 → 写真の順（PC の photo_list と同じ）
+  const m = {}; let n = 0;
+  for (const f of [...new Set(D.rooms.map(r => r.floor || 1))].sort((a, b) => a - b))
+    for (const r of D.rooms) if ((r.floor || 1) === f) for (const ph of r.photos || []) m[ph.id] = ++n;
+  return m;
+}
+function findPhoto(id) { for (const r of D.rooms) { const ph = (r.photos || []).find(x => x.id === id); if (ph) return {r, ph}; } return null; }
+async function phURL(ph) {               // 写真の絵：iPad の中か、なければドライブから（ログインしているときだけ）
+  if (phURLs[ph.id]) return phURLs[ph.id];
+  let b = await idbGet(ph.id).catch(() => null);
+  if (!b && ph.fid && gtok && Date.now() < gexp) { try { b = await (await gd(`drive/v3/files/${ph.fid}?alt=media`)).blob(); await idbPut(ph.id, b); } catch (e) { b = null; } }
+  return b ? (phURLs[ph.id] = URL.createObjectURL(b)) : null;
+}
+function fillThumbs() {
+  document.querySelectorAll('#side img[data-ph]').forEach(async im => {
+    const f = findPhoto(im.dataset.ph), u = f && await phURL(f.ph);
+    if (u) im.src = u; else { im.replaceWith(Object.assign(document.createElement('div'), {className: 'phmiss', textContent: f && f.ph.fid ? 'ドライブにあります（保存を押してログインすると出ます）' : 'この iPad にありません'})); }
+  });
+}
+async function shrinkPhoto(file) {       // 長い辺 1600 の JPEG にする（向きは iPad が直した向き）
+  const u = URL.createObjectURL(file), im = new Image(); im.src = u;
+  try { await im.decode(); } catch (e) { URL.revokeObjectURL(u); throw new Error('写真が読めませんでした'); }
+  const k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight)), w = Math.round(im.naturalWidth * k), h = Math.round(im.naturalHeight * k);
+  const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(im, 0, 0, w, h); URL.revokeObjectURL(u);
+  const b = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.82));
+  return {b, w, h};
+}
+async function addPhotos(files) {
+  const pd = phPend; phPend = null; if (!pd || !files.length) return;
+  const r = room(pd.rid); if (!r) return;
+  let last = null, n = 0;
+  toast('写真を入れています…');
+  for (const f of files) {
+    try { const {b, w, h} = await shrinkPhoto(f), id = uid(); await idbPut(id, b);
+      change(() => { r.photos = r.photos || []; r.photos.push({id, side: pd.side || null, memo: '', at: new Date().toISOString(), w, h}); }); last = id; n++; }
+    catch (e) { toast(e.message); }
+  }
+  if (last) { sel = {t: 'photo', rid: r.id, id: last}; toast(`写真を ${n} 枚入れました（${r.name || '部屋'}${pd.side ? '・' + wnameS(r, pd.side) + 'の壁' : ''}）`); }
+  refresh();
+}
+function photoPos(p, ph, k, cnt) {       // 図の上の番号の場所：その壁の内側、壁の名前（真ん中）の右どなりから横に並べる。入らないときは左へ
+  if (!ph.side || !wallIds(p.r).includes(ph.side)) return null;
+  const g = geo(p, ph.side), st = 24 / V.s, s0 = g.L / 2 + 30 / V.s, room_ = Math.max(1, Math.floor((g.L - 14 / V.s - s0) / st) + 1);
+  const s = k < room_ ? s0 + k * st : g.L / 2 - 30 / V.s - (k - room_) * st;
+  return at(g, Math.max(0, Math.min(g.L, s)), Math.max(260, 30 / V.s));
+}
+function photoMarks(p) {                 // [{ph, w}]
+  const by = {}, res = [];
+  for (const ph of p.r.photos || []) if (ph.side) (by[ph.side] = by[ph.side] || []).push(ph);
+  for (const side in by) by[side].forEach((ph, k) => { const w = photoPos(p, ph, k, by[side].length); if (w) res.push({ph, w}); });
+  return res;
+}
+function drawPhotos(p) {
+  const nums = photoNums();
+  for (const {ph, w} of photoMarks(p)) {
+    const [x, y] = P(w).map(Number), isSel = sel && sel.t === 'photo' && sel.id === ph.id, c = isSel ? '#ef6c00' : '#6a1b9a';
+    out.push(`<circle cx="${x}" cy="${y}" r="10" fill="#fff" stroke="${c}" stroke-width="1.8"/><text x="${x}" y="${y}" font-size="11" fill="${c}" text-anchor="middle" dominant-baseline="central" font-weight="bold">${nums[ph.id]}</text>`);
+  }
+}
+function photoListHTML(r) {
+  const nums = photoNums(), ps = r.photos || [];
+  return `<h3>写真</h3>
+    <div class="hint">壁の写真は、図の壁を触って「写真を撮る・選ぶ」から入れると、その壁の写真になります（図に番号が出ます）。ここから入れると、部屋の写真です（あとで壁を選べます）。</div>
+    <div class="btns" style="margin-top:4px"><button data-a="ph.add">＋ 写真を撮る・選ぶ</button></div>
+    ${ps.length ? `<div class="phs">${ps.map(ph => `<button data-a="ph" data-v="${ph.id}"><img data-ph="${ph.id}" alt=""><span>${nums[ph.id]}　${ph.side && wallIds(r).includes(ph.side) ? wnameS(r, ph.side) + 'の壁' : '部屋'}${ph.memo ? '　' + esc(ph.memo) : ''}${ph.fid ? '' : '　<b style="color:#d32f2f">未保存</b>'}</span></button>`).join('')}</div>` : ''}`;
+}
+function photoHTML() {
+  const f = findPhoto(sel.id); if (!f) return roomHTML(room(sel.rid));
+  const {r, ph} = f, n = photoNums()[ph.id];
+  return `<button data-a="room" data-v="${r.id}" style="font-size:15px;min-height:40px">← 部屋に戻る</button>
+    <h2>写真 ${n}　<small style="font-size:15px;color:#607d8b">${esc(r.name || '')}</small></h2>
+    <div class="phbig"><img data-ph="${ph.id}" alt=""></div>
+    <div class="fld"><label>どの壁の写真か（図に番号が出ます）</label>${seg('ph.side', [...wallsSorted(r).map(s2 => [s2, wnameS(r, s2) + 'の壁']), ['', '部屋だけ（壁なし）']], ph.side && wallIds(r).includes(ph.side) ? ph.side : '')}</div>
+    <div class="fld"><label>メモ（PDF の写真の下に出ます）</label><input class="txt" data-k="ph.memo" value="${esc(ph.memo || '')}" placeholder="例：エアコンの下に配管あり"></div>
+    <div class="hint">${ph.fid ? `ドライブに保存してあります（実測 › ${esc(D.site)} › 写真 › ${esc(ph.file || '')}）。` : 'まだドライブに入っていません。「保存」で、写真もドライブに入ります。'}</div>
+    <div class="btns"><button data-a="ph.done" class="pri">これでよい</button><button class="dan" data-a="ph.del">この写真を消す</button></div>`;
+}
+
 function geo(p, side) {                  // 壁の左の角 A、向き d（左→右）、部屋の内側への向き n、長さ L、通り芯の端 c0・c1
   const ws = wallsLocal(p.r), w = ws.find(x => x.id === side) || ws[0];
   return {A: [p.ox + w.A[0], p.oy + w.A[1]], d: w.d, n: w.n, L: w.L, c0: w.c0, c1: w.c1, id: w.id, slant: w.slant};
@@ -1359,6 +1459,7 @@ function drawRoom(p) {
     tx(at(g, g.L / 2, d2 - 32 / V.s), wlab(r, side), fpx(120, 12, 16), '#1565c0', rot, 'font-weight="bold"');
   }
   drawEq(p);
+  drawPhotos(p);
   drawStair(p);
   // 部屋名・面積・天井高
   const [cx, cy] = polyCentroid(innW(p)), f1 = fpx(220, 13, 26), f2 = fpx(160, 11, 19);
@@ -1716,6 +1817,9 @@ $('#floors').addEventListener('click', e => {
 function hit(w, wallOnly, prefer) {     // prefer：くっついた壁を触った時、先にこの部屋の壁として見る
   const t = T(), tol = 26 / V.s;
   const pl = prefer ? [...PL.filter(p => p.r.id === prefer), ...PL.filter(p => p.r.id !== prefer)] : PL;
+  if (!wallOnly) for (const p of pl) for (const m of photoMarks(p)) {     // 写真の番号
+    if (Math.hypot(m.w[0] - w[0], m.w[1] - w[1]) < 14 / V.s) return {k: 'photo', p, ph: m.ph};
+  }
   if (!wallOnly) for (const p of pl) for (const e of p.r.eq || []) {      // 設備の印
     const q = eqPos(p, e); if (q && Math.hypot(q.w[0] - w[0], q.w[1] - w[1]) < 16 / V.s) return {k: 'eq', p, e};
   }
@@ -1811,6 +1915,7 @@ function onTap(wx, wy) {
   }
   else if (h.k === 'op') sel = {t: 'op', rid: h.p.r.id, draft: clone(h.o), isNew: false};
   else if (h.k === 'eq') sel = {t: 'eq', rid: h.p.r.id, draft: eqDraft(h.p.r, h.e), isNew: false};
+  else if (h.k === 'photo') sel = {t: 'photo', rid: h.p.r.id, id: h.ph.id};
   else if (h.k === 'part') sel = {t: 'part', rid: h.p.r.id, draft: clone(h.q), isNew: false};
   else if (h.k === 'wall') sel = {t: 'wall', rid: h.p.r.id, side: h.side, s: h.s};
   else sel = {t: 'room', id: h.p.r.id, tap: shapeOf(h.p.r) ? [wx - h.p.ox, wy - h.p.oy] : null};   // 触った所に、独立柱・梁型を足せる
@@ -1941,6 +2046,8 @@ function panel() {
   else if (sel.t === 'eq') el.innerHTML = eqHTML();
   else if (sel.t === 'part') el.innerHTML = partHTML();
   else if (sel.t === 'ceil') el.innerHTML = ceilHTML();
+  else if (sel.t === 'photo') el.innerHTML = photoHTML();
+  fillThumbs();
 }
 function siteHTML() {
   const s = D.settings, rs = D.rooms.filter(r => r.floor === floor);
@@ -2010,6 +2117,7 @@ function roomHTML(r) {
     <div class="list">${ops}</div>
     ${partListHTML(r)}
     ${eqListHTML(r)}
+    ${photoListHTML(r)}
     ${stairHTML(r)}
     ${joinHTML(r)}
     <h3>この部屋の測り忘れ</h3>${chkHTML(checks(r.id))}
@@ -2327,6 +2435,8 @@ function wallHTML() {
     <div class="btns" style="margin-top:2px">${Object.entries(EQK).filter(([k, v]) => v.p === 'wall').map(([k, v]) => `<button data-a="w.eq" data-v="${k}" style="font-size:15px;min-height:42px;padding:6px 10px">${v.n}</button>`).join('')}</div>
     <div class="hint" style="margin-top:8px">天井の高さ違いを足す</div>
     <div class="btns" style="margin-top:2px"><button data-a="w.ceil" data-v="band" style="font-size:15px;min-height:42px;padding:6px 10px">下がり天井（この壁ぞい）</button><button data-a="w.ceil" data-v="slope" style="font-size:15px;min-height:42px;padding:6px 10px">勾配天井（この壁が低い）</button></div>
+    <div class="hint" style="margin-top:8px">写真</div>
+    <div class="btns" style="margin-top:2px"><button data-a="ph.add" data-v="${sel.side}" style="font-size:15px;min-height:42px;padding:6px 10px">📷 この壁の写真を撮る・選ぶ</button></div>
     <div class="hint" style="margin-top:8px">柱型・袖壁を足す</div>
     <div class="btns" style="margin-top:2px"><button data-a="w.part" data-v="col" style="font-size:15px;min-height:42px;padding:6px 10px">柱型</button><button data-a="w.part" data-v="sode" style="font-size:15px;min-height:42px;padding:6px 10px">袖壁</button></div>
     <div class="hint" style="margin-top:12px">寄り寸法は、触った所からだいたいの数字を入れます。測った数字に直してください。</div>`;
@@ -2401,12 +2511,19 @@ $('#side').addEventListener('click', e => {
   }
   else if (a === 'r.floor') { change(() => { if (r.floor !== +v) delete r.pos; r.floor = +v; }); floor = +v; fit(); }
   else if (a === 'snap') localStorage.setItem(SNAPK, v);
+  else if (a === 'ph.add') { phPend = {rid: r.id, side: v || null}; const fi = $('#phfile'); fi.value = ''; fi.click(); return; }
+  else if (a === 'ph') sel = {t: 'photo', rid: r.id, id: v};
+  else if (a === 'ph.side') { const f = findPhoto(sel.id); if (f) change(() => f.ph.side = v || null); }
+  else if (a === 'ph.done') sel = {t: 'room', id: r.id};
+  else if (a === 'ph.del') { const f = findPhoto(sel.id); if (!f || !confirm('この写真を消しますか？（「元に戻す」で戻せます。ドライブに入れた写真のファイルは、そのまま残ります）')) return;
+    change(() => f.r.photos = f.r.photos.filter(x => x.id !== f.ph.id)); sel = {t: 'room', id: r.id}; }
   else if (a === 'r.copy') {               // 同じ部屋をコピー（扉・窓も。名前は番号を足す。置き場所は横に並べる）
     const nr = clone(r); nr.id = uid(); delete nr.pos;
     nr.openings = nr.openings.map(o => ({...o, id: uid()}));
     nr.eq = (nr.eq || []).map(e => ({...e, id: uid()}));
     nr.parts = (nr.parts || []).map(q => ({...q, id: uid()}));
     nr.ceils = (nr.ceils || []).map(c => ({...c, id: uid()}));
+    delete nr.photos;                      // 写真はコピーしない（その部屋で撮ったものなので）
     const names = D.rooms.map(x => x.name), m = (r.name || '部屋').match(/^(.*?)(\d*)$/);
     let k = m[2] ? +m[2] + 1 : 2; while (names.includes(m[1] + k)) k++;
     nr.name = m[1] + k;
@@ -2618,6 +2735,7 @@ $('#side').addEventListener('input', e => {
     $('#d_warn').textContent = opWarn(); draw(); return;
   }
   if (k === 's.site') { D.site = val.trim() || D.site; return; }
+  if (k === 'ph.memo') { const f = findPhoto(sel.id); if (f) { f.ph.memo = val; dirty = true; save(); } return; }
   if (k === 's.wall') { const n = num(val); if (n) D.settings.wall_t = n; draw(); return; }
   if (k.startsWith('s.eqh.')) { const n = val.trim() === '' ? null : num(val); D.settings.eqH = Object.assign(eqH(), {[k.slice(6)]: n}); return; }
   if (k === 's.tol1' || k === 's.tol2') { const n = num(val); if (n) D.settings[k.slice(2)] = n; draw(); return; }
@@ -2675,8 +2793,9 @@ $('#v_say').onclick = () => { localStorage.setItem('jissoku2:say', vSayOn() ? '0
 $('#v_say').classList.toggle('off', !vSayOn());
 function refresh() { if (D && sel && sel.t === 'room' && !room(sel.id)) sel = null; panel(); draw(); if (D) save(); }
 
+$('#phfile').addEventListener('change', e => addPhotos([...e.target.files]));
 $('#b_home').onclick = () => { if (sel && sel.t === 'ceil') { toast('入力中の' + CK[sel.draft.kind] + 'を「決める」か「やめる」にしてください'); return; } if (sel && sel.t === 'part') { toast('入力中の' + PK[sel.draft.kind] + 'を「決める」か「やめる」にしてください'); return; } if (sel && sel.t === 'eq') { toast('入力中の' + eqName(sel.draft) + 'を「決める」か「やめる」にしてください'); return; } if (sel && sel.t === 'op') { toast('入力中の' + CAT[sel.draft.cat] + 'を「決める」か「やめる」にしてください'); return; } showStart(); };
-$('#b_undo').onclick = () => { if (!hist.length) return; D = JSON.parse(hist.pop()); dirty = true; if (sel && (sel.t === 'op' || sel.t === 'eq' || sel.t === 'part' || sel.t === 'ceil')) sel = {t: 'room', id: sel.rid}; refresh(); };
+$('#b_undo').onclick = () => { if (!hist.length) return; D = JSON.parse(hist.pop()); dirty = true; if (sel && (sel.t === 'op' || sel.t === 'eq' || sel.t === 'part' || sel.t === 'ceil' || sel.t === 'photo')) sel = {t: 'room', id: sel.rid}; refresh(); };
 $('#b_fit').onclick = () => { fit(); draw(); };
 $('#b_save').onclick = () => saveDrive();
 window.addEventListener('resize', () => { if (D) { fit(); draw(); } });
@@ -2779,6 +2898,19 @@ async function saveDrive() {
       let f = (await gList(`name='${qs(D.site)}' and '${root.id}' in parents and mimeType='${FOLDER}'`))[0];
       if (!f) f = await (await gd('drive/v3/files?fields=id', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: D.site, mimeType: FOLDER, parents: [root.id]})})).json();
       drv = {folder: f.id, path: '実測/' + D.site, fid: null, ftime: null};
+    }
+    const todo = D.rooms.flatMap(r => (r.photos || []).filter(ph => !ph.fid));   // まだドライブに入れていない写真（実測 › 現場 › 写真）
+    if (todo.length) {
+      let pf = (await gList(`name='写真' and '${drv.folder}' in parents and mimeType='${FOLDER}'`))[0];
+      if (!pf) pf = await (await gd('drive/v3/files?fields=id', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: '写真', mimeType: FOLDER, parents: [drv.folder]})})).json();
+      let k = 0, miss = 0;
+      for (const ph of todo) {
+        const b = await idbGet(ph.id).catch(() => null); if (!b) { miss++; continue; }
+        st.textContent = `写真をドライブに入れています… ${++k}/${todo.length}`;
+        const name = `${ymd()}_${D.site}_写真_${ph.id}.jpg`, rr = await gUpload(name, pf.id, b, 'image/jpeg');
+        ph.fid = rr.id; ph.file = name; save();
+      }
+      if (miss) toast(`この iPad に無い写真が ${miss} 枚ありました（入れた iPad で保存してください）`);
     }
     if (!D.file) D.file = `${ymd()}_${D.site}_実測.json`;
     if (!drv.fid) {                       // 同じ名前のファイルがもうあるとき：同じ現場なら聞いて上書き、ほかのものなら止める
