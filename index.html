@@ -92,7 +92,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/03-8';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/03-9';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -1221,21 +1221,39 @@ function fit() {
   V.x = x0 - (rc.width / V.s - (x1 - x0)) / 2;
   V.y = y0 - ((rc.height - top) / V.s - (y1 - y0)) / 2 - top / V.s;
 }
-const pts = new Map(); let gest = null;
+const pts = new Map(); let gest = null, lpTimer = null;
+function roomAt(w) {                     // 触った所の部屋（壁の上も。くっついた壁は、内側に入っている方・小さい方）
+  const t = T(), cands = PL.filter(p => inPoly(w, offsetPoly(innW(p), -t)));
+  const inner = cands.filter(p => inPoly(w, innW(p)));
+  const pool = inner.length ? inner : cands;
+  return pool.sort((a, b) => polyArea(innW(a)) - polyArea(innW(b)))[0] || null;
+}
+function longPress(x, y) {               // 長押し：その部屋を選ぶ。そのまま指を動かすと部屋が動く（小さい部屋は、触ると扉や壁を選んでしまうため。2026-12-03 信明さん）
+  if (!gest || gest.m !== 'tap') return;
+  if (sel && sel.draft) {                // 入力中（直した所がある・新しく足している）のときは、選びなおさない
+    const lst = sel.t === 'op' ? 'openings' : sel.t === 'eq' ? 'eq' : sel.t === 'part' ? 'parts' : 'ceils', r0 = room(sel.rid);
+    const orig = r0 && (r0[lst] || []).find(o => o.id === sel.draft.id);
+    if (sel.isNew || !orig || JSON.stringify(orig) !== JSON.stringify(sel.draft)) { toast('入力中です。「決める」か「やめる」を押してから、長押ししてください'); return; }
+  }
+  const w = [x / V.s + V.x, y / V.s + V.y], p = roomAt(w); if (!p) return;
+  sel = {t: 'room', id: p.r.id}; gest.room = {id: p.r.id, ox: p.ox, oy: p.oy}; gest.lp = true;
+  refresh(); toast(`「${p.r.name || '部屋'}」を選びました。そのまま指を動かすと、部屋が動きます`);
+}
 const rel = e => { const rc = svg.getBoundingClientRect(); return [e.clientX - rc.left, e.clientY - rc.top]; };
 svg.addEventListener('pointerdown', e => {
   if (!D) return;
   svg.setPointerCapture(e.pointerId); pts.set(e.pointerId, rel(e));
   if (pts.size === 1) {
     const [x, y] = rel(e); gest = {m: 'tap', sx: x, sy: y, vx: V.x, vy: V.y};
-    // 選んでいる部屋の中を触って動かすと、部屋が動く（ほかの所は、図が動く）
+    // 選んでいる部屋の中（壁の上も）を触って動かすと、部屋が動く（ほかの所は、図が動く）
     if (sel && sel.t === 'room') {
       const p = PL.find(q => q.r.id === sel.id), w = [x / V.s + V.x, y / V.s + V.y];
-      if (p && inPoly(w, innW(p))) gest.room = {id: p.r.id, ox: p.ox, oy: p.oy};
+      if (p && inPoly(w, offsetPoly(innW(p), -T()))) gest.room = {id: p.r.id, ox: p.ox, oy: p.oy};
     }
+    clearTimeout(lpTimer); lpTimer = setTimeout(() => longPress(x, y), 450);
   }
   else if (pts.size === 2) {
-    endDrag();
+    clearTimeout(lpTimer); endDrag();
     const [a, b] = [...pts.values()]; gest = {m: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], V: {...V}}; }
 });
 svg.addEventListener('pointermove', e => {
@@ -1244,6 +1262,7 @@ svg.addEventListener('pointermove', e => {
   if (gest.m === 'tap' || gest.m === 'pan' || gest.m === 'drag') {
     const [x, y] = rel(e);
     if (gest.m === 'tap' && Math.hypot(x - gest.sx, y - gest.sy) > 10) {
+      clearTimeout(lpTimer);
       if (gest.room) { gest.m = 'drag'; gest.before = JSON.stringify(D); freezeFloor(floor); }
       else gest.m = 'pan';
     }
@@ -1262,7 +1281,8 @@ svg.addEventListener('pointermove', e => {
 });
 function pend(e) {
   if (!pts.has(e.pointerId)) return;
-  if (gest && gest.m === 'tap' && pts.size === 1 && e.type === 'pointerup') { const [x, y] = rel(e); onTap(x / V.s + V.x, y / V.s + V.y); }
+  clearTimeout(lpTimer);
+  if (gest && gest.m === 'tap' && !gest.lp && pts.size === 1 && e.type === 'pointerup') { const [x, y] = rel(e); onTap(x / V.s + V.x, y / V.s + V.y); }
   if (gest && gest.m === 'drag') endDrag();
   pts.delete(e.pointerId);
   if (gest && gest.m === 'pinch') gest = {m: 'done'};
