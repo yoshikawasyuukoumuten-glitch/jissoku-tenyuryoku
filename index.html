@@ -107,7 +107,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/03-18';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/03-19';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -1819,7 +1819,8 @@ function onTap(wx, wy) {
 
 // ---------- 右の欄 ----------
 const seg = (a, items, cur, miss) => `<div class="seg${miss ? ' miss' : ''}">${items.map(([v, l]) => `<button data-a="${a}" data-v="${esc(v)}" class="${String(cur) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
-const inp = (k, v, ph = '', miss = false) => `<input data-k="${k}" inputmode="numeric" enterkeyhint="next" value="${v == null ? '' : v}" placeholder="${ph}" class="${miss ? 'miss' : ''}">`;
+// 数字の欄：iPad は inputmode="numeric" だとキーボードにマイクが出ない（2026-12-03 信明さん）。ふつうのキーボードにして、声で入れた字は spokenNum で数字にする
+const inp = (k, v, ph = '', miss = false) => `<input data-k="${k}" data-num="1" inputmode="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="next" value="${v == null ? '' : v}" placeholder="${ph}" class="${miss ? 'miss' : ''}">`;
 function checks(onlyRoom) {               // 測り忘れ・おかしい所
   const res = [];
   for (const r of D.rooms) {
@@ -2569,7 +2570,7 @@ let snap = null;
 $('#side').addEventListener('focusin', e => { if (e.target.dataset.k) snap = JSON.stringify(D); });
 $('#side').addEventListener('input', e => {
   const k = e.target.dataset.k; if (!k) return;
-  const val = e.target.getAttribute('inputmode') === 'numeric' ? spokenNum(e.target.value) : e.target.value;   // 声で入れた「1690ミリ。」なども数字に
+  const val = e.target.dataset.num ? spokenNum(e.target.value) : e.target.value;   // 声で入れた「1690ミリ。」なども数字に
   if (k.startsWith('st.')) {               // 階段の数字
     const r2 = room(sel.id); r2.stair[k.slice(3)] = num(val); e.target.classList.toggle('miss', (k === 'st.n' || k === 'st.n1') && !num(val));
     if ($('#st_info')) $('#st_info').innerHTML = stairInfo(r2); draw(); return;
@@ -2655,7 +2656,7 @@ $('#side').addEventListener('input', e => {
   draw();
 });
 $('#side').addEventListener('change', e => {
-  if (e.target.getAttribute('inputmode') === 'numeric') { const v = spokenNum(e.target.value); if (v !== e.target.value) e.target.value = v; }   // 欄の字も数字に直して見せる
+  if (e.target.dataset.num) { const v = spokenNum(e.target.value); if (v !== e.target.value) e.target.value = v; }   // 欄の字も数字に直して見せる
   const k = e.target.dataset.k; if (!k || k.startsWith('d.') || k.startsWith('e.') || k.startsWith('q.') || k.startsWith('cl.') || snap == null) return;
   if (JSON.stringify(D) !== snap) { hist.push(snap); if (hist.length > 100) hist.shift(); dirty = true; save(); const c = $('#chk'); if (c && sel && sel.t === 'room') c.outerHTML = chkHTML(checks(sel.id)); }
   snap = null;
