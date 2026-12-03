@@ -107,7 +107,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/03-16';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/03-17';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -342,9 +342,20 @@ const EQK = {
 const eqName = e => (EQK[e.kind] || {}).n || '設備';
 const isCeil = e => (EQK[e.kind] || {}).p === 'ceil';
 const eqText = e => (e.kind === 'water' || e.kind === 'tv') && e.type ? e.type : `${eqName(e)}${e.type && e.type !== eqName(e) && EQK[e.kind].t.length > 1 ? ' ' + e.type : ''}`;
-function newEq(kind, side) {
-  const k = EQK[kind];
-  return {id: uid(), kind, type: k.t.length === 1 ? k.t[0] : null, side: k.p === 'wall' ? (side || null) : undefined, from: 'left', dist: null, h: null, center: false, cx: null, cy: null};
+// 設備の高さの初めの値（2026-12-03 信明さん「コンセント H250・スイッチ H1200 で表示して、直したいときは直す」）。現場の決まりで変えられる
+const EQH0 = {outlet: 250, switch: 1200};
+const eqH = () => Object.assign({}, EQH0, D.settings.eqH || {});
+function newEq(kind, side) {             // face：位置は壁の面から測る（2026-12-03 信明さん「測定は芯ではなくて壁からの寸法で」）
+  const k = EQK[kind], h0 = k.p === 'wall' ? eqH()[kind] : null;
+  return {id: uid(), kind, type: k.t.length === 1 ? k.t[0] : null, side: k.p === 'wall' ? (side || null) : undefined, from: 'left', dist: null, h: h0 == null ? null : h0, center: false, cx: null, cy: null, face: true};
+}
+const eqFace = (r, e) => !isShin(r) || !!e.face;          // 壁の面（角）から測った数字か
+const eqOff = (r, e) => eqFace(r, e) ? 0 : T() / 2;       // 天井の物：通り芯から測った古い数字 → 内側の面にするとき引く数
+function eqDraft(r, e) {                 // 設備を開くとき：通り芯から測った古い数字は、壁の面からの数字に直す
+  const d = clone(e); if (!d || eqFace(r, d)) return d;
+  if (isCeil(d)) { const o = T() / 2; if (d.cx != null) d.cx = Math.round(d.cx - o); if (d.cy != null) d.cy = Math.round(d.cy - o); }
+  else if (!d.center && d.dist != null) { const w = d.side && shapeOf(r) && wallL(r, d.side), v = w && eqS(r, d); if (v != null) d.dist = Math.round(d.from === 'right' ? w.L - v : v); }
+  d.face = true; return d;
 }
 function cleanEq(d) {
   const e = clone(d);
@@ -357,13 +368,13 @@ function eqS(r, e) {                     // 壁の物：壁の左の角（内側
   const w = e.side && shapeOf(r) && wallL(r, e.side); if (!w) return null;
   if (e.center) return w.L / 2;
   if (e.dist == null) return null;
-  if (e.from === 'right') return (isShin(r) ? w.c1 : w.L) - e.dist;
-  return (isShin(r) ? w.c0 : 0) + e.dist;
+  if (e.from === 'right') return (eqFace(r, e) ? w.L : w.c1) - e.dist;
+  return (eqFace(r, e) ? 0 : w.c0) + e.dist;
 }
 const ceilOff = r => isShin(r) ? T() / 2 : 0;   // 通り芯から測った数字 → 内側の面からにするとき引く数
 function eqXY(r, e) {                    // 天井の物：部屋の左上（内法）からの位置
   if (e.cx == null || e.cy == null) return null;
-  return [e.cx - ceilOff(r), e.cy - ceilOff(r)];
+  return [e.cx - eqOff(r, e), e.cy - eqOff(r, e)];
 }
 const ceilNames = r => { const k = DIRS.indexOf(r.top || '北'); return [DIRS[(k + 3) % 4], DIRS[k]]; };   // 図の左・上の壁の方角
 function eqMiss(r, e) {
@@ -1214,7 +1225,7 @@ function rot90(r) {                      // 図を右に90°回す（実物は�
     else { q.dir = q.dir === 'v' ? 'h' : 'v'; q.from = RT[q.from || 'top']; }
   }
   for (const e of r.eq || []) {            // 設備：壁の物は同じ壁へ、天井の物は位置を回す
-    if (isCeil(e)) { if (e.cx != null && e.cy != null) { const off = ceilOff(r), xi = e.cx - off, yi = e.cy - off; [e.cx, e.cy] = [Math.round(H0 - yi + off), Math.round(xi + off)]; } continue; }
+    if (isCeil(e)) { if (e.cx != null && e.cy != null) { const off = eqOff(r, e), xi = e.cx - off, yi = e.cy - off; [e.cx, e.cy] = [Math.round(H0 - yi + off), Math.round(xi + off)]; } continue; }
     const m = e.side && mids[e.side]; if (!m) continue;
     let best = null;
     for (const w of ws) { const c = [w.A[0] + w.d[0] * w.L / 2, w.A[1] + w.d[1] * w.L / 2], dd = Math.hypot(c[0] - m[0], c[1] - m[1]); if (!best || dd < best[0]) best = [dd, w.id]; }
@@ -1717,7 +1728,7 @@ function hit(w, wallOnly, prefer) {     // prefer：くっついた壁を触っ�
 }
 const r10 = v => Math.max(10, Math.round(v / 10) * 10);
 function eqApprox(r, side, s, d) {       // 触った所から、設備の真ん中までのだいたいの寄り寸法
-  const L = wlen(r, side) || 0, [oL, oR] = edgeOff(r, side);
+  const L = wlen(r, side) || 0, [oL, oR] = eqFace(r, d) ? [0, 0] : edgeOff(r, side);
   if (!L || s <= L / 2) { d.from = 'left'; d.dist = r10(s + oL); } else { d.from = 'right'; d.dist = r10(L - s + oR); }
   d.approx = true;
 }
@@ -1767,7 +1778,7 @@ function onTap(wx, wy) {
   if (sel && sel.t === 'eq') {           // 設備の入力中：壁の物は壁を、天井の物は部屋の中を触ると、場所が入る
     const d = sel.draft, p = PL.find(q => q.r.id === sel.rid);
     if (isCeil(d)) {
-      if (p && inPoly([wx, wy], innW(p))) { const off = ceilOff(p.r); d.cx = r10(wx - p.ox + off); d.cy = r10(wy - p.oy + off); d.approx = true; panel(); draw(); }
+      if (p && inPoly([wx, wy], innW(p))) { const off = eqOff(p.r, d); d.cx = r10(wx - p.ox + off); d.cy = r10(wy - p.oy + off); d.approx = true; panel(); draw(); }
       else toast('部屋の中を触ってください（または「決める」か「やめる」）');
       return;
     }
@@ -1791,7 +1802,7 @@ function onTap(wx, wy) {
     else { if (f.err) toast(f.err); sel = null; }
   }
   else if (h.k === 'op') sel = {t: 'op', rid: h.p.r.id, draft: clone(h.o), isNew: false};
-  else if (h.k === 'eq') sel = {t: 'eq', rid: h.p.r.id, draft: clone(h.e), isNew: false};
+  else if (h.k === 'eq') sel = {t: 'eq', rid: h.p.r.id, draft: eqDraft(h.p.r, h.e), isNew: false};
   else if (h.k === 'part') sel = {t: 'part', rid: h.p.r.id, draft: clone(h.q), isNew: false};
   else if (h.k === 'wall') sel = {t: 'wall', rid: h.p.r.id, side: h.side, s: h.s};
   else sel = {t: 'room', id: h.p.r.id, tap: shapeOf(h.p.r) ? [wx - h.p.ox, wy - h.p.oy] : null};   // 触った所に、独立柱・梁型を足せる
@@ -1951,6 +1962,9 @@ function setHTML() {
     <div class="fld"><label>台形の斜めの壁のずれ（これ以内は短い辺で合わせる／これをこえたら測り直し）</label>
       <div class="row">${inp('s.tol1', s.tol1 || 10)}<span class="unit">mm まで合わせる（目印なし）</span></div>
       <div class="row" style="margin-top:6px">${inp('s.tol2', s.tol2 || 20)}<span class="unit">mm まで合わせる（「少しずれ」の目印）</span></div></div>
+    <div class="fld"><label>設備の高さ（足したときに初めから入る、床から器具の真ん中まで。空ならなし）</label>
+      ${Object.entries(EQK).filter(([k, v]) => v.p === 'wall').map(([k, v]) => `<div class="row" style="margin-top:6px"><span class="unit" style="min-width:9em">${v.n}</span>${inp('s.eqh.' + k, eqH()[k])}<span class="unit">mm</span></div>`).join('')}
+      <div class="hint">これから足す設備に入ります（今ある設備は変わりません）。設備の位置は、壁の面（角）から測ります。</div></div>
     <div class="hint">壁厚を変えたときは、くっつけた部屋を動かして、くっつけ直してください。</div>`;
 }
 function roomHTML(r) {
@@ -2272,16 +2286,16 @@ function eqListHTML(r) {                 // 部屋の欄の「設備」
     <div class="list">${list}</div>`;
 }
 function eqHTML() {                      // 設備を足す・直す
-  const d = sel.draft, r = room(sel.rid), k = EQK[d.kind], ceil = isCeil(d), basis = isShin(r) ? '通り芯' : (ceil ? '壁の面' : '角');
+  const d = sel.draft, r = room(sel.rid), k = EQK[d.kind], ceil = isCeil(d), basis = !eqFace(r, d) ? '通り芯' : (ceil ? '壁の面' : '角');
   let h = `<h2>${k.n}を${sel.isNew ? '足す' : '直す'}　<small style="font-size:15px;color:#607d8b">${esc(r.name || '')}</small></h2>`;
   if (k.t.length > 1) h += `<div class="fld"><label>種類</label>${seg('e.type', k.t.map(x => [x, x]), d.type, !d.type)}</div>`;
   if (!ceil) {
     h += `<div class="fld"><label>どの壁か（図の壁を触っても選べます）</label>${seg('e.side', wallsSorted(r).map(s2 => [s2, wnameS(r, s2)]), d.side, !d.side)}</div>
       <div class="fld"><label>付ける位置</label>${seg('e.center', [['false', '寄り寸法で入れる'], ['true', '壁の真ん中']], d.center ? 'true' : 'false')}</div>
-      ${d.center ? '' : `<div class="fld"><label>寄り寸法（部屋の中からこの壁を見て、${basis}から器具の真ん中まで）</label>
+      ${d.center ? '' : `<div class="fld"><label>寄り寸法（部屋の中からこの壁を見て、${basis === '角' ? '角（となりの壁の面）' : basis}から器具の真ん中まで）</label>
         ${seg('e.from', [['left', `左の${basis}から`], ['right', `右の${basis}から`]], d.from)}
         <div class="row" style="margin-top:8px">${inp('e.dist', d.dist, '', d.dist == null || d.approx)}<span class="unit">mm</span><span class="unit" style="color:#d32f2f">${d.approx ? 'だいたいの数字です' : ''}</span></div></div>`}
-      <div class="fld"><label>床から器具の真ん中までの高さ${d.kind === 'water' ? '（床から出ているときは 0）' : ''}</label><div class="row">${inp('e.h', d.h, '', d.h == null)}<span class="unit">mm</span></div></div>
+      <div class="fld"><label>床から器具の真ん中までの高さ${d.kind === 'water' ? '（床から出ているときは 0）' : ''}${sel.isNew && eqH()[d.kind] != null && d.h === eqH()[d.kind] ? `（初めの値 ${fmt(eqH()[d.kind])}。違うときは直す）` : ''}</label><div class="row">${inp('e.h', d.h, '', d.h == null)}<span class="unit">mm</span></div></div>
       ${d.kind === 'ac' ? `<div class="fld"><label>室内機の巾</label><div class="row">${inp('e.w', d.w, '', !d.w)}<span class="unit">mm</span></div></div>` : ''}`;
   } else {
     const [nl, nt] = ceilNames(r);
@@ -2494,10 +2508,10 @@ $('#side').addEventListener('click', e => {
   else if (a === 'q.cancel') sel = {t: 'room', id: r.id};
   else if (a === 'q.del') { if (!confirm('この' + PK[sel.draft.kind] + 'を消しますか？（「元に戻す」で戻せます）')) return; change(() => r.parts = (r.parts || []).filter(q => q.id !== sel.draft.id)); sel = {t: 'room', id: r.id}; }
   else if (a === 'w.eq') { const d = newEq(v, sel.side); eqApprox(r, sel.side, sel.s, d); sel = {t: 'eq', rid: r.id, draft: d, isNew: true}; }
-  else if (a === 'eq') sel = {t: 'eq', rid: r.id, draft: clone((r.eq || []).find(e => e.id === v)), isNew: false};
+  else if (a === 'eq') sel = {t: 'eq', rid: r.id, draft: eqDraft(r, (r.eq || []).find(e => e.id === v)), isNew: false};
   else if (a === 'e.type' || a === 'e.side' || a === 'e.from') sel.draft[a.slice(2)] = v;
   else if (a === 'e.center') sel.draft.center = v === 'true';
-  else if (a === 'e.mid') { const S = shapeOf(r); if (S) { const c = polyCentroid(S.inn), off = ceilOff(r); sel.draft.cx = Math.round(c[0] + off); sel.draft.cy = Math.round(c[1] + off); sel.draft.approx = false; } }
+  else if (a === 'e.mid') { const S = shapeOf(r); if (S) { const c = polyCentroid(S.inn), off = eqOff(r, sel.draft); sel.draft.cx = Math.round(c[0] + off); sel.draft.cy = Math.round(c[1] + off); sel.draft.approx = false; } }
   else if (a === 'e.ok') {
     const d = sel.draft;
     if (!d.type) { $('#e_warn').textContent = '種類を選んでください'; return; }
@@ -2525,7 +2539,7 @@ $('#side').addEventListener('click', e => {
     const [k, rid, oid] = v.split(':'), rr = room(rid);
     if (rr.floor !== floor) { floor = rr.floor; fit(); }
     sel = k === 'op' ? {t: 'op', rid, draft: clone(rr.openings.find(o => o.id === oid)), isNew: false}
-      : k === 'eq' ? {t: 'eq', rid, draft: clone((rr.eq || []).find(e => e.id === oid)), isNew: false}
+      : k === 'eq' ? {t: 'eq', rid, draft: eqDraft(rr, (rr.eq || []).find(e => e.id === oid)), isNew: false}
       : k === 'part' ? {t: 'part', rid, draft: clone((rr.parts || []).find(q => q.id === oid)), isNew: false}
       : k === 'ceil' ? {t: 'ceil', rid, draft: clone((rr.ceils || []).find(c => c.id === oid)), isNew: false} : {t: 'room', id: rid};
   }
@@ -2596,6 +2610,7 @@ $('#side').addEventListener('input', e => {
   }
   if (k === 's.site') { D.site = val.trim() || D.site; return; }
   if (k === 's.wall') { const n = num(val); if (n) D.settings.wall_t = n; draw(); return; }
+  if (k.startsWith('s.eqh.')) { const n = val.trim() === '' ? null : num(val); D.settings.eqH = Object.assign(eqH(), {[k.slice(6)]: n}); return; }
   if (k === 's.tol1' || k === 's.tol2') { const n = num(val); if (n) D.settings[k.slice(2)] = n; draw(); return; }
   const r = room(sel.id);
   if (k.startsWith('j.')) {                // くっついた部屋とのずれを数字で
