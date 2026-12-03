@@ -92,7 +92,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/03-11';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/03-12';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -648,7 +648,7 @@ function flInfo(r) {                     // くっついた部屋との床の段
 // ---------- 空いた所を部屋にする（2026-12-03 信明さん「選択していない部分を廊下にできる？」） ----------
 // まわりの部屋の通り芯の形で囲まれた所を、自由な形（shape 'poly'）の部屋にする。外とつながっている所は、外の壁の通り芯をまっすぐのばした線で閉じる
 // （その段・その列の両側に部屋がある所だけを中とみる）。斜めの壁の所は、四角の組み合わせに近い形になる。
-function fillRegion(fl, w, exclude) {     // w：触った所（図の上の実寸）。{loop（通り芯の形・時計回り）} か {err}
+function fillRegion(fl, w, exclude, cuts) {   // w：触った所（図の上の実寸）。cuts：区切り線 [{ax:'x'|'y', v}]（壁の線で区切る）。{loop, lines（区切れる線）} か {err}
   const t = T(), pl = placed(fl).filter(p => !p.ph && p.r.id !== exclude);
   if (!pl.length) return {err: null};
   const polys = pl.map(p => offsetPoly(innW(p), -t / 2).map(([x, y]) => [Math.round(x), Math.round(y)]));
@@ -666,8 +666,13 @@ function fillRegion(fl, w, exclude) {     // w：触った所（図の上の実�
     return (l && rr) || (u && d);
   };
   if (!inside(ci, cj)) return {err: 'ここは建物の外です（まわりが部屋で囲まれていません）'};
+  const cx_ = new Set((cuts || []).filter(c => c.ax === 'x').map(c => c.v)), cy_ = new Set((cuts || []).filter(c => c.ax === 'y').map(c => c.v));
+  const blocked = (i, j, a, b) => (a !== i && cx_.has(xs[Math.max(i, a)])) || (b !== j && cy_.has(ys[Math.max(j, b)]));   // 区切り線をまたがない
   const key = (i, j) => i * 100000 + j, reg = new Set([key(ci, cj)]), st = [[ci, cj]];
-  while (st.length) { const [i, j] = st.pop(); for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) if (a >= 0 && b >= 0 && a < nx && b < ny && !reg.has(key(a, b)) && inside(a, b)) { reg.add(key(a, b)); st.push([a, b]); } }
+  while (st.length) { const [i, j] = st.pop(); for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) if (a >= 0 && b >= 0 && a < nx && b < ny && !reg.has(key(a, b)) && inside(a, b) && !blocked(i, j, a, b)) { reg.add(key(a, b)); st.push([a, b]); } }
+  const lines = [];                       // 区切れる線：空いた所の中を通る、壁の真ん中の線（両側に空いた所がある所）
+  for (let i = 1; i < nx; i++) { let a0 = null, a1 = null; for (let j = 0; j < ny; j++) if (reg.has(key(i - 1, j)) && reg.has(key(i, j))) { if (a0 == null) a0 = ys[j]; a1 = ys[j + 1]; } if (a0 != null) lines.push({ax: 'x', v: xs[i], a0, a1}); }
+  for (let j = 1; j < ny; j++) { let a0 = null, a1 = null; for (let i = 0; i < nx; i++) if (reg.has(key(i, j - 1)) && reg.has(key(i, j))) { if (a0 == null) a0 = xs[i]; a1 = xs[i + 1]; } if (a0 != null) lines.push({ax: 'y', v: ys[j], a0, a1}); }
   const inR = (i, j) => reg.has(key(i, j)), edges = [];
   for (const k of reg) { const i = Math.floor(k / 100000), j = k % 100000, X0 = xs[i], X1 = xs[i + 1], Y0 = ys[j], Y1 = ys[j + 1];
     if (!inR(i, j - 1)) edges.push([[X0, Y0], [X1, Y0]]); if (!inR(i + 1, j)) edges.push([[X1, Y0], [X1, Y1]]);
@@ -686,7 +691,7 @@ function fillRegion(fl, w, exclude) {     // w：触った所（図の上の実�
   for (let again = true; again;) { again = false;           // まっすぐ並んだ点を消す
     for (let i = 0; i < lp.length && lp.length > 3; i++) { const a = lp[(i + lp.length - 1) % lp.length], b = lp[i], c = lp[(i + 1) % lp.length];
       if ((a[0] === b[0] && b[0] === c[0]) || (a[1] === b[1] && b[1] === c[1])) { lp.splice(i, 1); again = true; break; } } }
-  return {loop: lp, slant: pl.some(p => (p.r.shape || 'rect') === 'trap')};
+  return {loop: lp, lines, slant: pl.some(p => (p.r.shape || 'rect') === 'trap')};
 }
 function fillRoomData(loop) {             // 空いた所の形 → 部屋の pts と置き場所（内法の左上）
   const t = T(), mx = Math.min(...loop.map(v => v[0])), my = Math.min(...loop.map(v => v[1]));
@@ -918,7 +923,7 @@ function rot90(r) {                      // 図を右に90°回す（実物は�
   [r.x, r.y] = [r.y, r.x];
   if (sh === 'L') { [r.nx, r.ny] = [r.ny, r.nx]; r.corner = {tr: 'br', br: 'bl', bl: 'tl', tl: 'tr'}[r.corner || 'tr']; }
   if (sh === 'trap') r.slant = {t: 'r', r: 'b', b: 'l', l: 't'}[r.slant || 'r'];
-  if (sh === 'poly' && Array.isArray(r.pts)) { const H = Math.max(...r.pts.map(p => p[1])); r.pts = startNW(r.pts.map(([x, y]) => [H - y, x]), r.pts.map(() => '')).pts; delete r.fillAt; }
+  if (sh === 'poly' && Array.isArray(r.pts)) { const H = Math.max(...r.pts.map(p => p[1])); r.pts = startNW(r.pts.map(([x, y]) => [H - y, x]), r.pts.map(() => '')).pts; delete r.fillAt; delete r.fillCuts; }
   if (sh === 'poly') { delete r.x; delete r.y; }
   r.top = nt;
   const ws = wallsLocal(r);                // 扉・窓は、回したあとの同じ場所の壁へ
@@ -1003,7 +1008,9 @@ function draw() {
   // ③扉・窓・開口の所は壁を抜いて、両はしに線
   for (const z of segs) pg([at(z.g, z.s0, 2 / V.s), at(z.g, z.s1, 2 / V.s), at(z.g, z.s1, -t - 2 / V.s), at(z.g, z.s0, -t - 2 / V.s)], '#fff');
   for (const z of segs) { const c = z.p.ph ? '#90a4ae' : '#111'; ln(at(z.g, z.s0, 0), at(z.g, z.s0, -t), c, 1.1); ln(at(z.g, z.s1, 0), at(z.g, z.s1, -t), c, 1.1); }
-  if (sel && sel.t === 'fill') { pg(sel.loop, 'rgba(239,108,0,0.16)'); pl([...sel.loop, sel.loop[0]], '#ef6c00', 2.4, 'stroke-dasharray="8 5"'); }
+  if (sel && sel.t === 'fill') { pg(sel.loop, 'rgba(239,108,0,0.16)'); pl([...sel.loop, sel.loop[0]], '#ef6c00', 2.4, 'stroke-dasharray="8 5"');
+    if (sel.cutMode) for (const L of sel.lines || []) ln(L.ax === 'x' ? [L.v, L.a0] : [L.a0, L.v], L.ax === 'x' ? [L.v, L.a1] : [L.a1, L.v], '#1565c0', 3, 'stroke-dasharray="6 5" opacity="0.8"');
+    const [ax_, ay_] = P(sel.at); out.push(`<circle cx="${ax_}" cy="${ay_}" r="6" fill="#ef6c00"/>`); }
   for (const p of PL) drawCeils(p);
   for (const p of PL) drawParts(p);
   for (const p of PL) drawRoom(p);
@@ -1444,6 +1451,15 @@ function approxPos(r, side, s, d) {       // 触った所から、近い方の�
   d.approx = true;
 }
 function onTap(wx, wy) {
+  if (sel && sel.t === 'fill' && sel.cutMode) {   // 区切る線を選ぶ：触った所にいちばん近い線
+    const tol = 30 / V.s; let best = null;
+    for (const L of sel.lines || []) { const d = L.ax === 'x' ? (wy >= L.a0 - tol && wy <= L.a1 + tol ? Math.abs(wx - L.v) : 1e9) : (wx >= L.a0 - tol && wx <= L.a1 + tol ? Math.abs(wy - L.v) : 1e9); if (d < tol && (!best || d < best.d)) best = {L, d}; }
+    if (!best) { toast('青い点線（区切れる線）の近くを触ってください'); return; }
+    const cuts = [...sel.cuts, {ax: best.L.ax, v: best.L.v}], f = fillRegion(floor, sel.at, null, cuts);
+    if (!f.loop) { toast(f.err || '区切れませんでした'); return; }
+    Object.assign(sel, {loop: f.loop, lines: f.lines, cuts, cutMode: false}); panel(); draw();
+    toast('区切りました。最初に触った所の側が残ります'); return;
+  }
   if (sel && sel.t === 'ceil') {         // 天井の高さ違いの入力中：壁ぞい・勾配は壁を、部屋の中の四角は部屋の中を触る
     const d = sel.draft, p = PL.find(q => q.r.id === sel.rid);
     if (d.kind === 'box') {
@@ -1491,7 +1507,7 @@ function onTap(wx, wy) {
   const h = hit([wx, wy], false, sel && (sel.rid || (sel.t === 'room' && sel.id)));
   if (!h) {                               // 何もない所：まわりを部屋で囲まれた空いた所なら「ここを部屋にする」
     const f = fillRegion(floor, [wx, wy]);
-    if (f.loop) sel = {t: 'fill', loop: f.loop, at: [Math.round(wx), Math.round(wy)], slant: f.slant};
+    if (f.loop) sel = {t: 'fill', loop: f.loop, lines: f.lines, cuts: [], at: [Math.round(wx), Math.round(wy)], slant: f.slant};
     else { if (f.err) toast(f.err); sel = null; }
   }
   else if (h.k === 'op') sel = {t: 'op', rid: h.p.r.id, draft: clone(h.o), isNew: false};
@@ -1904,6 +1920,8 @@ function fillHTML() {                   // 空いた所を部屋にする
     <div class="hint">まわりの部屋の壁の真ん中（通り芯）で囲まれた所です（図のオレンジ）。外とつながっている所は、外の壁の線をまっすぐのばして閉じました。</div>
     <div class="fld"><label>広さ（通り芯で）</label><div class="big">${areaS(a)}　<small style="font-size:15px;font-weight:normal;color:#607d8b">${sel.loop.length}角</small></div></div>
     ${sel.slant ? '<p class="warn">斜めの壁の所は、四角の組み合わせに近い形になります。</p>' : ''}
+    ${sel.cutMode ? `<p class="warn">図の青い点線（壁の真ん中の線）から、区切る線を触ってください。オレンジの丸（最初に触った所）の側が残ります。</p><div class="btns"><button data-a="fill.cutoff">区切るのをやめる</button></div>`
+      : `<div class="btns"><button data-a="fill.cut">壁の線で区切る（となりの廊下などとつながっているとき）</button>${sel.cuts.length ? '<button data-a="fill.uncut">区切りを全部もどす</button>' : ''}</div>`}
     <div class="btns"><button class="pri" data-a="fill.ok" data-v="廊下">廊下にする</button><button class="pri" data-a="fill.ok" data-v="">部屋にする（名前はあとで）</button><button data-a="home">やめる</button></div>
     <div class="hint">作ったあと、天井高・仕上げなどは、ほかの部屋と同じように入れます。まわりの部屋を動かしたら、部屋の欄の「形を作り直す」で合わせられます。</div>`;
 }
@@ -2133,18 +2151,22 @@ $('#side').addEventListener('click', e => {
     toast(`${floor}階を、階段が${floor - 1}階の階段と重なるように動かしました`);
   }
   else if (a === 'allsel') { sel = {t: 'all'}; toast(`${floor}階の部屋を全部選びました。図を指で動かすと、全部一緒に動きます`); }
+  else if (a === 'fill.cut') { if (!(sel.lines || []).length) { toast('区切れる線がありません'); return; } sel.cutMode = true; }
+  else if (a === 'fill.cutoff') sel.cutMode = false;
+  else if (a === 'fill.uncut') { const f = fillRegion(floor, sel.at); if (f.loop) Object.assign(sel, {loop: f.loop, lines: f.lines, cuts: [], cutMode: false}); }
   else if (a === 'fill.ok') {              // 空いた所を部屋にする
     const fd = fillRoomData(sel.loop), names = D.rooms.map(x => x.name);
     let nm = v; if (nm && names.includes(nm)) { let k = 2; while (names.includes(nm + k)) k++; nm = nm + k; }
     const top = (D.rooms.find(x => x.floor === floor && x.top) || {}).top || '北';
     const nr = {id: uid(), floor, dim: 'shin', name: nm, top, shape: 'poly', pts: fd.pts, ceiling: null, openings: [], fillAt: sel.at, pos: fd.pos};
+    if (sel.cuts.length) nr.fillCuts = sel.cuts;   // 区切り線も覚えておく（形を作り直すとき）
     change(() => { freezeFloor(floor); D.rooms.push(nr); });
     sel = {t: 'room', id: nr.id};
     toast(`「${nm || '部屋'}」を作りました。天井高などを入れてください`);
   }
   else if (a === 'r.refill') {             // 形を作り直す（まわりの部屋に合わせる）
     if (!r.fillAt) { toast('作り直す場所が分かりません（図を回したため）。部屋を消して、空いた所を触って作り直してください'); return; }
-    const f = fillRegion(r.floor, r.fillAt, r.id);
+    const f = fillRegion(r.floor, r.fillAt, r.id, r.fillCuts);
     if (!f.loop) { toast(f.err || '空いた所が見つかりません（まわりの部屋を確かめてください）'); return; }
     const fd = fillRoomData(f.loop);
     change(() => { freezeFloor(r.floor); r.pts = fd.pts; r.pos = fd.pos; });
