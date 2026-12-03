@@ -92,7 +92,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/03-12';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/03-13';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -876,6 +876,62 @@ function lowerSnap(ps, dx, dy) {          // 部屋たち ps を (dx, dy) ずら
   }
   return out;
 }
+// ---------- 部屋の大きさを指で変える（2026-12-03 信明さん「寸法で指示する以外にドラッグで大きさを調整できるかな」） ----------
+// 選んだ部屋（四角・L型）の壁の真ん中のつまみを動かすと、その壁だけ動く（向かいの壁はそのまま）。動かした大きさは、そのまま X・Y などの数字になる。
+// 壁の真ん中の線は、同じ階の部屋の線・下の階の線・目盛り（この部屋の向かいの壁から）に吸い付く。
+const RSZ = {rect: ['x', 'y'], L: ['x', 'y', 'nx', 'ny']};
+function wallCs(r) {                      // 壁ごとの、内側の面の位置（図の上）：n・点
+  return wallsLocal(r).map(w => ({n: w.n, c: w.n[0] * (w.A[0] + r.pos.x) + w.n[1] * (w.A[1] + r.pos.y), w}));
+}
+function resizeModel(r, k) {              // 壁 k を動かすとき、どの数字を 1 変えると壁 k がどれだけ動き、置き場所をどれだけずらせばほかの壁が動かないか
+  const keys = RSZ[r.shape || 'rect']; if (!keys || !r.pos || !shapeOf(r)) return null;
+  const c0 = wallCs(r), combos = [...keys.map(k1 => [[k1, 1]]), ...keys.flatMap((k1, i) => keys.slice(i + 1).flatMap(k2 => [[[k1, 1], [k2, 1]], [[k1, 1], [k2, -1]]]))];   // 数字1つ、それでだめなら2つ一緒に（L型の、欠けにつながる壁）
+  for (const combo of combos) {
+    const t = clone(r); for (const [kk, sg] of combo) t[kk] = (t[kk] || 0) + 10 * sg;
+    if (shapeMiss(t) || !shapeOf(t)) continue;
+    const c1 = wallCs(t); if (c1.length !== c0.length) continue;
+    let tx = null, ty = null, ok = true;
+    for (let j = 0; j < c0.length && ok; j++) {
+      if (j === k) continue;
+      const dc = c0[j].c - c1[j].c, n = c0[j].n;
+      if (Math.abs(n[1]) < 1e-6) { const v = dc / n[0]; if (tx == null) tx = v; else if (Math.abs(tx - v) > 0.01) ok = false; }
+      else if (Math.abs(n[0]) < 1e-6) { const v = dc / n[1]; if (ty == null) ty = v; else if (Math.abs(ty - v) > 0.01) ok = false; }
+      else ok = false;
+    }
+    if (!ok) continue;
+    tx = tx || 0; ty = ty || 0;
+    const dk = c1[k].c + c0[k].n[0] * tx + c0[k].n[1] * ty - c0[k].c;
+    if (Math.abs(dk) < 0.01) continue;
+    return {combo, per: dk / 10, tx: tx / 10, ty: ty / 10, c: c0[k].c, n: c0[k].n};
+  }
+  return null;
+}
+function resizeTo(rz, w) {                // つまみを w（図の上）まで動かした：数字と置き場所を直す
+  const r = room(rz.id), b = rz.base, m = rz.m, t = T(), h = t / 2, vert = Math.abs(m.n[1]) < 1e-6, ax = vert ? 'x' : 'y', nn = vert ? m.n[0] : m.n[1];
+  let face = (vert ? w[0] : w[1]) - rz.off;           // 動かした壁の内側の面（図の上の x か y）
+  let cl = face - nn * h;                             // 壁の真ん中の線（内側への向き n の反対へ 壁厚の半分）
+  const tol = 30 / V.s, cands = [];
+  for (const q of PL) if (q.r.id !== r.id) for (const v of clines(q.r, ax)) cands.push(v + (ax === 'x' ? q.ox : q.oy));
+  for (const q of lowerPL()) for (const v of clines(q.r, ax)) cands.push(v + (ax === 'x' ? q.ox : q.oy));
+  let best = null;
+  for (const v of cands) { const d = Math.abs(v - cl); if (d < tol && (!best || d < best.d)) best = {v, d}; }
+  if (!best) {                                        // 目盛り：この部屋の、同じ向きのほかの壁の真ん中の線から
+    const st = snapSteps()[snapIdx()];
+    if (st) { const own = rz.ownLines.filter(v => Math.abs(v - rz.cl0) > 1);
+      for (const ref of own) { const v = ref + Math.round((cl - ref) / st) * st, d = Math.abs(v - cl); if (d < tol && (!best || d < best.d)) best = {v, d}; } }
+  }
+  if (best) cl = best.v;
+  face = cl + nn * h;
+  const dc = nn * face - m.c, dp = Math.round(dc / m.per);
+  const test = Object.assign(clone(b), {pos: {x: Math.round(b.pos.x + m.tx * dp), y: Math.round(b.pos.y + m.ty * dp)}});
+  for (const [kk, sg] of m.combo) test[kk] = (b[kk] || 0) + sg * dp;
+  if (m.combo.some(([kk]) => test[kk] < 200) || shapeMiss(test) || !shapeOf(test)) return false;
+  for (const [kk] of m.combo) r[kk] = test[kk]; r.pos = test.pos; return true;
+}
+function handles(p) {                     // 選んだ部屋のつまみ（壁の真ん中、壁の真ん中の線の上）
+  const r = p.r; if (!RSZ[r.shape || 'rect'] || p.ph) return [];
+  return wallIds(r).map((id, k) => { const g = geo(p, id); return {k, id, g, w: at(g, g.L / 2, -T() / 2)}; });
+}
 function snapPos(p, cx, cy) {            // 動かしている部屋の壁の真ん中の線（通り芯）を、近くの部屋の壁の真ん中の線に吸い付ける
   // 真ん中の線がそろう → 隣どうしなら壁1枚（壁厚）をはさんでくっつく。同じ並びなら外の面がそろう。
   // 近くに線が無ければ、目盛り（910・455・303 など）の線（その階で初めに置いた部屋の壁の真ん中から数える）に止める。
@@ -1014,6 +1070,9 @@ function draw() {
   for (const p of PL) drawCeils(p);
   for (const p of PL) drawParts(p);
   for (const p of PL) drawRoom(p);
+  if (sel && sel.t === 'room') { const p = PL.find(q => q.r.id === sel.id); if (p) for (const hd of handles(p)) {   // 大きさを変えるつまみ
+    const [x, y] = P(hd.w).map(Number), n = hd.g.n;
+    out.push(`<circle cx="${x}" cy="${y}" r="11" fill="#fff" stroke="#ef6c00" stroke-width="2.4"/><line x1="${x - n[0] * 6}" y1="${y - n[1] * 6}" x2="${x + n[0] * 6}" y2="${y + n[1] * 6}" stroke="#ef6c00" stroke-width="2.4" stroke-linecap="round"/>`); } }
   if (sel && sel.t === 'room' && sel.tap) { const p = PL.find(q => q.r.id === sel.id); if (p) { const [x, y] = P([p.ox + sel.tap[0], p.oy + sel.tap[1]]); out.push(`<circle cx="${x}" cy="${y}" r="7" fill="none" stroke="#ef6c00" stroke-width="2.4"/><circle cx="${x}" cy="${y}" r="2" fill="#ef6c00"/>`); } }
   svg.innerHTML = out.join('');
 }
@@ -1337,7 +1396,9 @@ svg.addEventListener('pointerdown', e => {
     // 選んでいる部屋の中（壁の上も）を触って動かすと、部屋が動く（ほかの所は、図が動く）
     if (sel && sel.t === 'room') {
       const p = PL.find(q => q.r.id === sel.id), w = [x / V.s + V.x, y / V.s + V.y];
-      if (p && inPoly(w, offsetPoly(innW(p), -T()))) gest.room = {id: p.r.id, ox: p.ox, oy: p.oy};
+      const hd = p && handles(p).find(hh => Math.hypot(hh.w[0] - w[0], hh.w[1] - w[1]) < 24 / V.s);
+      if (hd) gest.rsz = {id: p.r.id, k: hd.k, w0: w};                                   // つまみ：大きさを変える
+      else if (p && inPoly(w, offsetPoly(innW(p), -T()))) gest.room = {id: p.r.id, ox: p.ox, oy: p.oy};
     }
     if (sel && sel.t === 'all') gest.all = true;   // この階をまとめて動かす
     else { clearTimeout(lpTimer); lpTimer = setTimeout(() => longPress(x, y), 450); }
@@ -1349,15 +1410,24 @@ svg.addEventListener('pointerdown', e => {
 svg.addEventListener('pointermove', e => {
   if (!gest || !pts.has(e.pointerId)) return;
   pts.set(e.pointerId, rel(e));
-  if (gest.m === 'tap' || gest.m === 'pan' || gest.m === 'drag') {
+  if (gest.m === 'tap' || gest.m === 'pan' || gest.m === 'drag' || gest.m === 'resize') {
     const [x, y] = rel(e);
     if (gest.m === 'tap' && Math.hypot(x - gest.sx, y - gest.sy) > 10) {
       clearTimeout(lpTimer);
-      if (gest.all) { gest.m = 'dragall'; gest.before = JSON.stringify(D); freezeFloor(floor); gest.start = PL.map(p => ({id: p.r.id, x: p.r.pos.x, y: p.r.pos.y})); }
+      if (gest.rsz) {                       // 大きさを変え始める
+        freezeFloor(floor); const r = room(gest.rsz.id), m = resizeModel(r, gest.rsz.k);
+        if (!m) { toast('この壁は、指では動かせません（数字で直してください）'); gest.m = 'done'; return; }
+        const vert = Math.abs(m.n[1]) < 1e-6, nn = vert ? m.n[0] : m.n[1], face0 = m.c / nn, t = T();
+        Object.assign(gest.rsz, {m, base: clone(r), before: JSON.stringify(D), off: (vert ? gest.rsz.w0[0] : gest.rsz.w0[1]) - face0, cl0: face0 - nn * t / 2,
+          ownLines: clines(r, vert ? 'x' : 'y').map(v => v + (vert ? r.pos.x : r.pos.y))});
+        gest.m = 'resize';
+      }
+      else if (gest.all) { gest.m = 'dragall'; gest.before = JSON.stringify(D); freezeFloor(floor); gest.start = PL.map(p => ({id: p.r.id, x: p.r.pos.x, y: p.r.pos.y})); }
       else if (gest.room) { gest.m = 'drag'; gest.before = JSON.stringify(D); freezeFloor(floor); }
       else gest.m = 'pan';
     }
     if (gest.m === 'pan') { V.x = gest.vx - (x - gest.sx) / V.s; V.y = gest.vy - (y - gest.sy) / V.s; draw(); }
+    if (gest.m === 'resize') { resizeTo(gest.rsz, [x / V.s + V.x, y / V.s + V.y]); draw(); }
     if (gest.m === 'dragall') {
       for (const s0 of gest.start) room(s0.id).pos = {x: s0.x, y: s0.y};
       const ps = placed(floor), [dx, dy] = lowerSnap(ps, Math.round((x - gest.sx) / V.s), Math.round((y - gest.sy) / V.s));
@@ -1381,6 +1451,9 @@ function pend(e) {
   clearTimeout(lpTimer);
   if (gest && gest.m === 'tap' && !gest.lp && pts.size === 1 && e.type === 'pointerup') { const [x, y] = rel(e); onTap(x / V.s + V.x, y / V.s + V.y); }
   if (gest && gest.m === 'drag') endDrag();
+  if (gest && gest.m === 'resize') { const rz = gest.rsz, r = room(rz.id); gest = {m: 'done'};
+    if (rz.before !== JSON.stringify(D)) { hist.push(rz.before); if (hist.length > 100) hist.shift(); dirty = true; }
+    refresh(); toast(`「${r.name || '部屋'}」の大きさ：${shapeText(r)}${isShin(r) ? '（芯々）' : '（内法）'}`); }
   if (gest && gest.m === 'dragall') { const before = gest.before, mv = gest.moved || [0, 0]; gest = {m: 'done'};
     if (before !== JSON.stringify(D)) { hist.push(before); if (hist.length > 100) hist.shift(); dirty = true; }
     refresh(); toast(`${floor}階の部屋を全部、${mv[0] ? `横に ${fmt(Math.abs(mv[0]))}` : ''}${mv[0] && mv[1] ? '・' : ''}${mv[1] ? `縦に ${fmt(Math.abs(mv[1]))}` : ''}${!mv[0] && !mv[1] ? '動かしませんでした' : ' 動かしました'}`); }
@@ -1768,6 +1841,7 @@ function shapeHTML(r) {                  // 部屋の形を選ぶ・数字を入
   if (sh === 'trap') h += `<div class="seg" style="margin-top:6px">${['t', 'r', 'b', 'l'].flatMap(k => ['pre', 'post'].map(g => icon(`trap:${k}:${g}`, (r.slant || 'r') === k && (r.lng || 'pre') === g))).join('')}</div><div class="hint">斜めの壁の場所と向きを、絵から選びます。</div>`;
   h += `<div style="margin:6px 0">${shapeSVG(r, true)}</div></div>`;
   const f = (k, l) => `<div class="fld"><label>${l}（${basis}）</label><div class="row">${inp('r.' + k, r[k], '', !r[k])}<span class="unit">mm</span></div></div>`;
+  if (sh === 'rect' || sh === 'L') h += `<div class="hint">図の壁の真ん中のオレンジの丸をつまんで動かしても、大きさを変えられます（となりの部屋の壁の線・目盛りに吸い付きます）。</div>`;
   if (sh === 'rect') h += f('x', 'X　図の横の長さ') + f('y', 'Y　図の縦の長さ');
   if (sh === 'L') h += f('x', 'X　全体の横') + f('y', 'Y　全体の縦') + f('nx', '欠けX　欠けの横') + f('ny', '欠けY　欠けの縦');
   if (sh === 'trap') h += f('la', '長い辺') + f('lb', '短い辺') + f('dp', '奥行き') +
