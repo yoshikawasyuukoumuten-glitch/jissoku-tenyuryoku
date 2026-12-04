@@ -113,7 +113,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/04-1';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/04-2';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -1226,7 +1226,7 @@ function resizeTo(rz, w) {                // つまみを w（図の上）まで
   for (const [kk] of m.combo) r[kk] = test[kk]; r.pos = test.pos; return true;
 }
 function handles(p) {                     // 選んだ部屋のつまみ（壁の真ん中、壁の真ん中の線の上）
-  const r = p.r; if (!RSZ[r.shape || 'rect'] || p.ph) return [];
+  const r = p.r; if (!RSZ[r.shape || 'rect'] || (p.ph && (r.shape || 'rect') !== 'rect')) return [];   // 数字の前の仮の四角も、つまんで大きさを決められる（2026-12-04 信明さん）
   return wallIds(r).map((id, k) => { const g = geo(p, id); return {k, id, g, w: at(g, g.L / 2, -T() / 2)}; });
 }
 function snapPos(p, cx, cy) {            // 動かしている部屋の壁の真ん中の線（通り芯）を、近くの部屋の壁の真ん中の線に吸い付ける
@@ -1810,10 +1810,12 @@ svg.addEventListener('pointermove', e => {
     if (gest.m === 'tap' && Math.hypot(x - gest.sx, y - gest.sy) > 10) {
       clearTimeout(lpTimer);
       if (gest.rsz) {                       // 大きさを変え始める
-        freezeFloor(floor); const r = room(gest.rsz.id), m = resizeModel(r, gest.rsz.k);
+        freezeFloor(floor); const r = room(gest.rsz.id), before0 = JSON.stringify(D);
+        if ((r.shape || 'rect') === 'rect' && !shapeOf(r)) { const ad = isShin(r) ? T() : 0; if (!r.x) r.x = PH.W + ad; if (!r.y) r.y = PH.H + ad; }   // 仮の四角（3,000 角）から始める
+        const m = resizeModel(r, gest.rsz.k);
         if (!m) { toast('この壁は、指では動かせません（数字で直してください）'); gest.m = 'done'; return; }
         const vert = Math.abs(m.n[1]) < 1e-6, nn = vert ? m.n[0] : m.n[1], face0 = m.c / nn, t = T();
-        Object.assign(gest.rsz, {m, base: clone(r), before: JSON.stringify(D), off: (vert ? gest.rsz.w0[0] : gest.rsz.w0[1]) - face0, cl0: face0 - nn * t / 2,
+        Object.assign(gest.rsz, {m, base: clone(r), before: before0, off: (vert ? gest.rsz.w0[0] : gest.rsz.w0[1]) - face0, cl0: face0 - nn * t / 2,
           ownLines: clines(r, vert ? 'x' : 'y').map(v => v + (vert ? r.pos.x : r.pos.y))});
         gest.m = 'resize';
       }
@@ -1895,7 +1897,13 @@ function hit(w, wallOnly, prefer) {     // prefer：くっついた壁を触っ�
     const pp = q.kind !== 'beam' && partPoly(p, q); if (pp && inPoly(w, pp.hitP)) return {k: 'part', p, q};
   }
   if (!wallOnly) for (const p of pl) for (const o of p.r.openings) {
-    const sp = span(p.r, o); if (!sp) continue;
+    const sp = span(p.r, o);
+    if (!sp) {                           // W・寄り寸法がまだの扉・窓・開口：赤い「（W がまだ）」の字を触って選ぶ（2026-12-04 信明さん「消すボタンがどこにあるかわからない」）
+      if (!o.side || !wallIds(p.r).includes(o.side)) continue;
+      const g = geo(p, o.side), [s, n] = local(g, w), hw = Math.max(60 / V.s, 300);
+      if (Math.abs(s - g.L / 2) <= hw && n >= -t - tol && n <= 230 + 20 / V.s) return {k: 'op', p, o};
+      continue;
+    }
     const [s, n] = local(geo(p, o.side), w);
     if (s >= sp.s0 - tol && s <= sp.s1 + tol && n >= -t - tol && n <= 260 + tol) return {k: 'op', p, o};
   }
@@ -2542,7 +2550,8 @@ function opHTML() {
   const d = sel.draft, r = room(sel.rid), c = d.cat;
   const cp = sel.copy ? `<div class="tapbox" style="margin-bottom:8px"><b>コピー中</b>：${sel.placed || d.side ? `${esc(r.name || '部屋')}の${wnameS(r, d.side)}の壁に付けます。寄り寸法を測って直し、「決める」。ちがう壁なら、図でその壁を触り直す。` : '同じ物を付ける壁を、図で触ってください（ほかの部屋の壁でもよい）。種類・W・H・高さなどは同じです。'}</div>` : '';
   const types = c === 'door' ? DOORS : c === 'window' ? WINDOWS : null;
-  return `<h2>${CAT[c]}を${sel.copy ? 'コピーして足す' : sel.isNew ? '足す' : '直す'}　<small style="font-size:15px;color:#607d8b">${esc(r.name || '')}</small></h2>${cp}<div class="hint">数字の欄を触って、キーボードのマイク🎤で数字だけ言っても入ります（例：「1690」）。</div>
+  const back = sel.isNew || sel.copy ? '' : `<div class="btns" style="margin:4px 0 8px"><button class="dan" data-a="d.del" style="font-size:15px;min-height:42px">この${CAT[c]}をなくして、普通の壁に戻す</button></div>`;   // 2026-12-04 信明さん：間違えて付けた扉・窓・開口を壁に戻す
+  return `<h2>${CAT[c]}を${sel.copy ? 'コピーして足す' : sel.isNew ? '足す' : '直す'}　<small style="font-size:15px;color:#607d8b">${esc(r.name || '')}</small></h2>${back}${cp}<div class="hint">数字の欄を触って、キーボードのマイク🎤で数字だけ言っても入ります（例：「1690」）。</div>
     ${types ? `<div class="fld"><label>種類</label>${seg('d.type', types.map(x => [x, x]), d.type, !d.type)}</div>` : ''}
     <div class="fld"><label>どの壁か（図の壁を触っても選べます）</label>${seg('d.side', wallsSorted(r).map(s => [s, `${wnameS(r, s)}　${wlenE(r, s) ? fmt(wlenE(r, s)) : ''}`]), d.side, !d.side)}</div>
     ${needHinge(d) ? `<div class="fld"><label>${isOyako(d) ? '親扉（大きい方）の吊り元' : '吊り元'}（ちょうつがい側）。部屋の中から見て</label>${seg('d.hinge', [['left', '左'], ['right', '右']], d.hinge, !d.hinge)}</div>` : ''}
@@ -2770,7 +2779,7 @@ $('#side').addEventListener('click', e => {
     const nd = Object.assign(clone(d), {id: uid(), side: null, dist: null, approx: false});
     sel = {t: 'op', rid: r.id, draft: nd, isNew: true, copy: true, placed: false};
   }
-  else if (a === 'd.del') { if (!confirm('この' + CAT[sel.draft.cat] + 'を消しますか？（「元に戻す」で戻せます）')) return; change(() => r.openings = r.openings.filter(o => o.id !== sel.draft.id)); sel = {t: 'room', id: r.id}; }
+  else if (a === 'd.del') { if (!confirm('この' + CAT[sel.draft.cat] + 'をなくして、普通の壁に戻しますか？（「元に戻す」で戻せます）')) return; change(() => r.openings = r.openings.filter(o => o.id !== sel.draft.id)); sel = {t: 'room', id: r.id}; }
   else if (a === 'go') {
     const [k, rid, oid] = v.split(':'), rr = room(rid);
     if (rr.floor !== floor) { floor = rr.floor; fit(); }
