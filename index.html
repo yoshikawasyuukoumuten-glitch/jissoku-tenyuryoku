@@ -113,7 +113,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/03-22';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/04-1';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -219,6 +219,70 @@ function trapCheck(r) {                  // 台形の斜めの壁：計算と実
   if (ad > t2 || r.sl <= r.dp) return {calc, diff, lb: r.lb, level: 2};
   return {calc, diff, lb: r.la - Math.sqrt(r.sl * r.sl - r.dp * r.dp), level: ad > t1 ? 1 : 0};   // 長い辺と奥行きは残し、短い辺で合わせる
 }
+// ---------- 壁を順に入れる形（2026-12-04 信明さん「壁を1枚ずつ順に測ることが多い」「向きは矢印ボタン」「斜めの壁は最後の1枚を自動」。出窓・柱の出っ張りなど） ----------
+const WDIR = {r: [1, 0], d: [0, 1], l: [-1, 0], u: [0, -1]}, WARR = {u: '↑', r: '→', d: '↓', l: '←'}, WNEXT = {r: 'd', d: 'l', l: 'u', u: 'r'};
+function walkGeom(r) {                   // {pts, roles, info:{gap, auto, level, diff}}。長さが足りない・形にならないときは null
+  const w = r.walk || [];
+  if (w.length < 2 || w.some(e => !e || !WDIR[e.d] || !(e.len > 0))) return null;
+  const t1 = D.settings.tol1 || 10, t2 = D.settings.tol2 || 20, lens = w.map(e => e.len);
+  const endOf = ls => ls.reduce((q, L, i) => [q[0] + WDIR[w[i].d][0] * L, q[1] + WDIR[w[i].d][1] * L], [0, 0]);
+  const [ex, ey] = endOf(lens), gap = Math.hypot(ex, ey), info = {gap, auto: null, level: null, diff: null};
+  let ih = -1, iv = -1; w.forEach((e, i) => { if (e.d === 'r' || e.d === 'l') ih = i; else iv = i; });
+  const closed = gap <= t2 && !(Math.abs(ex) > 0.5 && ih < 0) && !(Math.abs(ey) > 0.5 && iv < 0);
+  if (closed && gap > 0.5) {             // 閉じるはずの所の小さいずれ：最後の横の壁・縦の壁で合わせる（決定事項 3. の台形と同じ 10・20）
+    if (ih >= 0) lens[ih] -= ex * WDIR[w[ih].d][0];
+    if (iv >= 0) lens[iv] -= ey * WDIR[w[iv].d][1];
+    info.level = gap <= t1 ? 0 : 1;
+  }
+  let q = [0, 0], P = [[0, 0]];
+  lens.forEach((L, i) => { q = [q[0] + WDIR[w[i].d][0] * L, q[1] + WDIR[w[i].d][1] * L]; P.push(q); });
+  let Rl = w.map((_, i) => String(i + 1));
+  if (closed) P.pop();
+  else {                                 // 最後の壁（自動）：終わりの角から始めの角へ
+    Rl.push('自動');
+    info.auto = {L: gap, dx: Math.abs(ex), dy: Math.abs(ey), slant: Math.abs(ex) > 0.5 && Math.abs(ey) > 0.5};
+    if (info.auto.slant && r.wsl) { info.diff = r.wsl - gap; const ad = Math.abs(info.diff); info.level = ad > t2 ? 2 : ad > t1 ? 1 : 0; }
+  }
+  for (let again = true; again && P.length > 3;) {   // まっすぐ続く壁は1枚に（同じ向きを2回入れたとき）
+    again = false;
+    for (let i = 0; i < P.length; i++) {
+      const n = P.length, a = P[(i + n - 1) % n], b = P[i], c = P[(i + 1) % n];
+      const u = [b[0] - a[0], b[1] - a[1]], v = [c[0] - b[0], c[1] - b[1]], cr = u[0] * v[1] - u[1] * v[0], dt = u[0] * v[0] + u[1] * v[1];
+      if (Math.abs(cr) > 1e-6 * (Math.hypot(...u) * Math.hypot(...v) + 1)) continue;
+      if (dt < 0) return null;           // 逆もどり
+      const j = (i + n - 1) % n; Rl[j] = Rl[j] + '・' + Rl[i];
+      P.splice(i, 1); Rl.splice(i, 1); again = true; break;
+    }
+  }
+  if (P.length < 3) return null;
+  const area = P.reduce((sm, a, i) => { const b = P[(i + 1) % P.length]; return sm + a[0] * b[1] - b[0] * a[1]; }, 0);
+  if (Math.abs(area) < 1) return null;
+  if (area < 0) { P = [P[0], ...P.slice(1).reverse()]; Rl = [...Rl].reverse(); }   // 反対回りに入れたときは、時計回りに直す
+  const mx = Math.min(...P.map(a => a[0])), my = Math.min(...P.map(a => a[1]));
+  const o = startNW(P.map(([x, y]) => [x - mx, y - my]), Rl);
+  return {pts: o.pts, roles: o.roles, info};
+}
+function walkFrom(r) {                   // 今の形から、壁の並びを作る（斜めの壁は最後に回して自動に）
+  const b = basePoly(r); if (!b) return [{d: 'r', len: null}, {d: 'd', len: null}, {d: 'l', len: null}, {d: 'u', len: null}];
+  const n = b.pts.length, E = b.pts.map((a, i) => { const c = b.pts[(i + 1) % n]; return [c[0] - a[0], c[1] - a[1]]; });
+  const k = E.findIndex(e => Math.abs(e[0]) > 0.5 && Math.abs(e[1]) > 0.5), st = k < 0 ? 0 : k + 1, out = [];
+  for (let j = 0; j < n; j++) {
+    const e = E[(st + j) % n]; if (Math.abs(e[0]) > 0.5 && Math.abs(e[1]) > 0.5) continue;
+    out.push(Math.abs(e[0]) > Math.abs(e[1]) ? {d: e[0] > 0 ? 'r' : 'l', len: Math.round(Math.abs(e[0]))} : {d: e[1] > 0 ? 'd' : 'u', len: Math.round(Math.abs(e[1]))});
+  }
+  return out;
+}
+function walkText(r) {                   // 壁を順に入れた形：絵と、閉じたか・自動の壁
+  const g = walkGeom(r);
+  if (!g) return '<div class="hint">長さを全部入れると、形の絵が出ます（壁は2枚以上）。</div>';
+  const f = g.info, a = f.auto;
+  let t = '';
+  if (!a) t = f.level == null ? '形が閉じました。' : `終わりが始めの角と ${fmt(f.gap)} ずれました。${f.level ? '<b style="color:#e65100">少しずれあり。</b>' : ''}最後の横の壁・縦の壁の長さで合わせました。`;
+  else if (!a.slant) t = `最後の壁（自動）：${fmt(a.L)}（形を閉じる線）。`;
+  else t = `最後の壁（自動・斜め）：計算 ${fmt(a.L)}（横 ${fmt(a.dx)}・縦 ${fmt(a.dy)}）。` + (f.diff == null ? '下の欄に斜めの壁の実測を入れると、計算と比べます。'
+    : f.level === 2 ? `<b style="color:#d32f2f">実測 ${fmt(r.wsl)} と ${fmt(Math.abs(f.diff))} ちがいます。測り直しをおすすめします。</b>` : `実測 ${fmt(r.wsl)}、ずれ ${fmt(Math.abs(f.diff))}${f.level ? '（<b style="color:#e65100">少しずれあり</b>）' : '（合っています）'}。`);
+  return `<div style="margin:6px 0">${shapeSVG(r, true)}</div><div class="hint">${t}図の数字は、入れた壁の番号です。</div>`;
+}
 function basePoly(r) {                   // 入れた数字のままの形（通り芯の部屋は通り芯の形）と、壁ごとの役目（絵の記号）
   const sh = r.shape || 'rect';
   if (sh === 'rect') return r.x && r.y ? {pts: [[0, 0], [r.x, 0], [r.x, r.y], [0, r.y]], roles: ['X', '', '', 'Y']} : null;
@@ -239,11 +303,12 @@ function basePoly(r) {                   // 入れた数字のままの形（通
     if (!Array.isArray(r.pts) || r.pts.length < 4) return null;
     return startNW(r.pts.map(p => [...p]), r.pts.map(() => ''));
   }
+  if (sh === 'walk') { const g = walkGeom(r); return g ? {pts: g.pts, roles: g.roles} : null; }
   return null;
 }
 const SHC = new Map();
 function shapeOf(r) {                    // 内法の形 {inn（左上を原点）, W, H, base, roles, ids}。数字が足りなければ null
-  const key = JSON.stringify([r.shape, r.pts, r.x, r.y, r.nx, r.ny, r.corner, r.la, r.lb, r.dp, r.sl, r.slant, r.lng, r.dim, T(), D.settings.tol1, D.settings.tol2]);
+  const key = JSON.stringify([r.shape, r.pts, r.walk, r.wsl, r.x, r.y, r.nx, r.ny, r.corner, r.la, r.lb, r.dp, r.sl, r.slant, r.lng, r.dim, T(), D.settings.tol1, D.settings.tol2]);
   if (SHC.has(key)) return SHC.get(key);
   const b = basePoly(r);
   let S = null;
@@ -1213,6 +1278,7 @@ function rot90(r) {                      // 図を右に90°回す（実物は�
   if (sh === 'trap') r.slant = {t: 'r', r: 'b', b: 'l', l: 't'}[r.slant || 'r'];
   if (sh === 'poly' && Array.isArray(r.pts)) { const H = Math.max(...r.pts.map(p => p[1])); r.pts = startNW(r.pts.map(([x, y]) => [H - y, x]), r.pts.map(() => '')).pts; delete r.fillAt; delete r.fillCuts; }
   if (sh === 'poly') { delete r.x; delete r.y; }
+  if (sh === 'walk' && Array.isArray(r.walk)) r.walk.forEach(e => { if (e && WNEXT[e.d]) e.d = WNEXT[e.d]; });   // 右に90°：→ が ↓ に
   r.top = nt;
   const ws = wallsLocal(r);                // 扉・窓は、回したあとの同じ場所の壁へ
   for (const o of r.openings) {
@@ -1943,6 +2009,8 @@ function checks(onlyRoom) {               // 測り忘れ・おかしい所
     { const sm = shapeMiss(r); if (sm) res.push([go, `${nm}：${sm}`]); }
     if ((r.shape || 'rect') === 'trap') { const c = trapCheck(r); if (c && c.level === 2) res.push([go, `${nm}：斜めの壁の実測 ${fmt(r.sl)} と、計算 ${fmt(c.calc)} が ${fmt(Math.abs(c.diff))} ちがいます。測り直しをおすすめします`]);
       else if (c && c.level === 1) res.push([go, `${nm}：斜めの壁に少しずれ（${fmt(Math.abs(c.diff))}）があります。短い辺を ${fmt(c.lb)} に合わせました`]); }
+    if ((r.shape || 'rect') === 'walk') { const g = walkGeom(r), f = g && g.info;
+      if (f && f.level === 1) res.push([go, f.auto ? `${nm}：斜めの壁に少しずれ（${fmt(Math.abs(f.diff))}）があります` : `${nm}：形の終わりに少しずれ（${fmt(f.gap)}）があります。最後の横・縦の壁で合わせました`]); }
     if (!r.ceiling) res.push([go, `${nm}：天井高がまだ`]);
     { const fm = finMiss(r); if (fm.length) res.push([go, `${nm}：仕上げがまだ（${fm.join('・')}）`]); }
     if (r.stair) {                       // 階段
@@ -2134,10 +2202,20 @@ function roomHTML(r) {
 }
 const shapeText = r => { const sh = r.shape || 'rect';
   if (sh === 'poly') return `自由な形（${(r.pts || []).length}角）`;
+  if (sh === 'walk') { const g = walkGeom(r); return `壁ごと（${g ? g.pts.length + '角' : '形がまだ'}）`; }
   return sh === 'rect' ? `${fmt(r.x)}×${fmt(r.y)}` : sh === 'L' ? `L型 ${fmt(r.x)}×${fmt(r.y)}` : `台形 ${fmt(r.la)}・${fmt(r.lb)}・${fmt(r.dp)}`; };
 function shapeMiss(r) {                  // 形の数字の足りない所・おかしい所
   const sh = r.shape || 'rect', m = [];
   if (sh === 'poly') return basePoly(r) ? null : '形がありません（空いた所を触って作り直してください）';
+  if (sh === 'walk') {
+    const w = r.walk || [], miss = w.map((e, i) => e && e.len > 0 ? null : i + 1).filter(Boolean);
+    if (w.length < 2) return '壁がまだ（2枚以上）';
+    if (miss.length) return `${miss.join('・')}枚目の壁の長さがまだ`;
+    const g = walkGeom(r); if (!g) return '形になりません（向きを確かめてください）';
+    if (g.info.auto && g.info.auto.slant && !r.wsl) return '斜めの壁の実測がまだ（計算と比べます）';
+    if (g.info.level === 2) return '斜めの壁の実測と計算が合いません（測り直しをおすすめします）';
+    return null;
+  }
   if (sh === 'rect') { if (!r.x || !r.y) return 'X・Y がまだ'; return null; }
   if (sh === 'L') {
     for (const [k, l] of [['x', 'X'], ['y', 'Y'], ['nx', '欠けX'], ['ny', '欠けY']]) if (!r[k]) m.push(l);
@@ -2181,8 +2259,19 @@ function shapeHTML(r) {                  // 部屋の形を選ぶ・数字を入
       <div class="btns" style="margin-top:6px"><button data-a="r.refill" style="font-size:15px;min-height:42px">形を作り直す（まわりの部屋に合わせる）</button></div>
       <div class="hint">まわりの部屋を動かしたり、大きさを直したりしたら、押してください。${r.fillAt ? '' : '<span style="color:#d32f2f">（作り直す場所が分かりません。図を回したためです）</span>'}</div></div>`;
   }
+  if (sh === 'walk') {                   // 壁を順に（矢印と長さ）
+    const w = r.walk || [], sm = shapeMiss(r);
+    const rows = w.map((e, i) => `<div class="row" style="margin-top:6px;gap:4px;flex-wrap:nowrap"><span class="unit" style="min-width:1.2em;font-weight:bold">${i + 1}</span>${['u', 'r', 'd', 'l'].map(k => `<button data-a="wk.d" data-v="${i}:${k}" class="${e.d === k ? 'on' : ''}" style="flex:0 0 auto;width:36px;min-height:44px;font-size:20px;padding:0;${e.d === k ? 'background:#1976d2;color:#fff;border-color:#1976d2' : ''}">${WARR[k]}</button>`).join('')}${inp('r.wk.' + i, e.len, '長さ', !(e.len > 0)).replace('<input ', '<input style="flex:1 1 auto;min-width:64px;width:64px" ')}<button data-a="wk.del" data-v="${i}" style="flex:0 0 auto;width:32px;min-height:44px;padding:0">×</button></div>`).join('');
+    return `<div class="fld"><label>部屋の形</label>${seg('r.kind', [['rect', '四角'], ['L', 'L型'], ['trap', '台形'], ['walk', '壁ごと']], sh)}
+      <div class="hint">部屋の角から、壁を1枚ずつ順に入れます（${basis}。長さは mm）。向きは図の上・右・下・左の矢印。どちら回りでもよい。最後の壁が斜めのときは入れなくてよい（形を閉じる線を自動で引きます）。</div>
+      ${rows}
+      <div class="btns" style="margin-top:8px"><button data-a="wk.add">＋ 次の壁</button></div>
+      <div id="r_walk">${walkText(r)}</div>
+      <div class="fld"><label>斜めの壁（実測。最後の壁が斜めのときだけ。${basis}）</label><div class="row">${inp('r.wsl', r.wsl)}<span class="unit">mm</span></div></div>
+      <div class="hint">壁の数を変えると、付けた扉・窓・設備の壁がずれることがあります（そのときは選び直してください）。</div></div>` + (sm ? `<p class="warn">${esc(sm)}</p>` : '');
+  }
   const icon = (v, o) => `<button data-a="r.shape" data-v="${v}" class="${o ? 'on' : ''}" style="flex:0 0 auto;padding:4px 6px;min-height:46px">${shapeSVG(Object.assign({}, r, shpParse(v)), false)}</button>`;
-  let h = `<div class="fld"><label>部屋の形</label>${seg('r.kind', [['rect', '四角'], ['L', 'L型'], ['trap', '台形']], sh)}`;
+  let h = `<div class="fld"><label>部屋の形</label>${seg('r.kind', [['rect', '四角'], ['L', 'L型'], ['trap', '台形'], ['walk', '壁ごと']], sh)}`;
   if (sh === 'L') h += `<div class="seg" style="margin-top:6px">${['tr', 'br', 'bl', 'tl'].map(c => icon('L:' + c, (r.corner || 'tr') === c)).join('')}</div><div class="hint">欠けている角を選びます（図の${CORNER_L[r.corner || 'tr']}）。</div>`;
   if (sh === 'trap') h += `<div class="seg" style="margin-top:6px">${['t', 'r', 'b', 'l'].flatMap(k => ['pre', 'post'].map(g => icon(`trap:${k}:${g}`, (r.slant || 'r') === k && (r.lng || 'pre') === g))).join('')}</div><div class="hint">斜めの壁の場所と向きを、絵から選びます。</div>`;
   h += `<div style="margin:6px 0">${shapeSVG(r, true)}</div></div>`;
@@ -2695,11 +2784,14 @@ $('#side').addEventListener('click', e => {
   else if (a === 's.dim') change(() => D.settings.dim = v);
   else if (a === 'r.dim') change(() => r.dim = v);
   else if (a === 'r.kind' || a === 'r.shape') {       // 形を変える（扉・窓の壁は、同じ番号の壁のまま。違ったら選び直す）
-    const nv = a === 'r.kind' ? (v === 'L' ? {shape: 'L', corner: r.corner || 'tr'} : v === 'trap' ? {shape: 'trap', slant: r.slant || 'r', lng: r.lng || 'pre'} : {shape: 'rect'}) : shpParse(v);
+    const nv = a === 'r.kind' ? (v === 'L' ? {shape: 'L', corner: r.corner || 'tr'} : v === 'trap' ? {shape: 'trap', slant: r.slant || 'r', lng: r.lng || 'pre'} : v === 'walk' ? {shape: 'walk', walk: (r.walk && r.walk.length ? r.walk : walkFrom(r))} : {shape: 'rect'}) : shpParse(v);
     const had = r.openings.length && (nv.shape !== (r.shape || 'rect'));
     change(() => Object.assign(r, nv));
     if (had) toast('形を変えました。扉・窓・開口の壁を確かめてください');
   }
+  else if (a === 'wk.d') { const [i, d] = v.split(':'); change(() => { r.walk[+i].d = d; }); }
+  else if (a === 'wk.del') change(() => { r.walk.splice(+v, 1); });
+  else if (a === 'wk.add') change(() => { r.walk = r.walk || []; const last = r.walk[r.walk.length - 1]; r.walk.push({d: last ? WNEXT[last.d] : 'r', len: null}); });
   else if (a === 'gsave') { saveDrive(); return; }
   else if (a === 'export') { exportFile(); return; }
   refresh();
@@ -2782,6 +2874,11 @@ $('#side').addEventListener('input', e => {
     }
     draw(); return;
   }
+  if (k.startsWith('r.wk.')) {             // 壁を順に入れる形の長さ
+    const n2 = num(val); r.walk[+k.slice(5)].len = n2; e.target.classList.toggle('miss', !(n2 > 0));
+    $('#r_walk').innerHTML = walkText(r); $('#r_area').innerHTML = areaHTML(r); draw(); return;
+  }
+  if (k === 'r.wsl') { r.wsl = num(val); if ($('#r_walk')) $('#r_walk').innerHTML = walkText(r); draw(); return; }
   if (k === 'r.name') {
     r.name = val.trim();
     const names = [...ROOM_NAMES, ...customNames()];
