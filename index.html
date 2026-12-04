@@ -113,7 +113,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/04-4';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/04-5';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -2274,6 +2274,8 @@ function roomHTML(r) {
   }
   return `<button data-a="home" style="font-size:15px;min-height:40px">← 現場に戻る</button>
     <h2>部屋　${esc(r.name || '')}</h2>
+    <div class="btns" style="margin:4px 0 6px"><button data-a="r.copy">この部屋をコピーする</button><button class="dan" data-a="r.del">この部屋を消す</button></div><!-- 上の方に（2026-12-04 信明さん） -->
+    <div class="hint" style="margin-bottom:8px">コピーは、大きさ・向き・天井高・扉・窓・開口まで同じ部屋を、横に足します。名前は番号つき（洋室 → 洋室2）。指で動かしてくっつけます。</div>
     ${sel && sel.tap ? `<div class="tapbox"><div class="hint">図の触った所（オレンジの丸）に足す</div><div class="btns" style="margin-top:4px"><button class="pri" data-a="tp.add" data-v="post">＋ 独立柱</button><button class="pri" data-a="tp.add" data-v="beam">＋ 梁型</button><button class="pri" data-a="tc.add">＋ 下がり天井</button></div></div>` : ''}
     ${shapeHTML(r)}<!-- 部屋の形は、いちばん上（2026-12-04 信明さん） -->
     <div class="fld"><label>階</label>${seg('r.floor', [[1, '1階'], [2, '2階'], [3, '3階']], r.floor)}</div>
@@ -2299,9 +2301,7 @@ function roomHTML(r) {
     ${photoListHTML(r)}
     ${stairHTML(r)}
     ${joinHTML(r)}
-    <h3>この部屋の測り忘れ</h3>${chkHTML(checks(r.id))}
-    <div class="btns" style="margin-top:24px"><button data-a="r.copy">この部屋をコピーする</button><button class="dan" data-a="r.del">この部屋を消す</button></div>
-    <div class="hint">コピーは、大きさ・向き・天井高・扉・窓・開口まで同じ部屋を、横に足します。名前は番号つき（洋室 → 洋室2）。指で動かしてくっつけます。</div>`;
+    <h3>この部屋の測り忘れ</h3>${chkHTML(checks(r.id))}`;
 }
 const shapeText = r => { const sh = r.shape || 'rect';
   if (sh === 'poly') return `自由な形（${(r.pts || []).length}角）`;
