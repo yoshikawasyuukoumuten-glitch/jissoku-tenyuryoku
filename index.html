@@ -113,7 +113,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/04-3';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/04-4';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -2275,6 +2275,7 @@ function roomHTML(r) {
   return `<button data-a="home" style="font-size:15px;min-height:40px">← 現場に戻る</button>
     <h2>部屋　${esc(r.name || '')}</h2>
     ${sel && sel.tap ? `<div class="tapbox"><div class="hint">図の触った所（オレンジの丸）に足す</div><div class="btns" style="margin-top:4px"><button class="pri" data-a="tp.add" data-v="post">＋ 独立柱</button><button class="pri" data-a="tp.add" data-v="beam">＋ 梁型</button><button class="pri" data-a="tc.add">＋ 下がり天井</button></div></div>` : ''}
+    ${shapeHTML(r)}<!-- 部屋の形は、いちばん上（2026-12-04 信明さん） -->
     <div class="fld"><label>階</label>${seg('r.floor', [[1, '1階'], [2, '2階'], [3, '3階']], r.floor)}</div>
     <div class="fld"><label>部屋名</label>${seg('r.name', names.map(n => [n, esc(n)]), r.name, !r.name)}
       <div class="row" style="margin-top:8px"><input class="txt" data-k="r.name" value="${esc(r.name || '')}" placeholder="ほかの名前は、ここに書く" style="flex:1;width:auto"></div>
@@ -2282,7 +2283,6 @@ function roomHTML(r) {
     <div class="fld"><label>図の上の向き（図の上の壁が、どの方角か）</label>${seg('r.top', DIRS.map(d => [d, d]), r.top)}</div>
     <div class="fld"><label>寸法の入れ方</label>${seg('r.dim', DIMS, isShin(r) ? 'shin' : 'in')}
       <div class="hint">${isShin(r) ? `通り芯の間隔（壁の真ん中から真ん中）を入れます。内法は壁厚 ${T()} を引いて出します。寄り寸法も通り芯から。` : '壁の内側の面から面までを入れます（メジャーで測った数字）。寄り寸法は部屋の角から。'}</div></div>
-    ${shapeHTML(r)}
     <div class="fld"><label>天井高</label><div class="row">${inp('r.ceiling', r.ceiling, '', !r.ceiling)}<span class="unit">mm</span></div></div>
     ${ceilListHTML(r)}
     <div class="fld"><label>床の高さ（基準の床から）</label>${seg('r.flsg', [['0', '基準と同じ'], ['-', '低い（下がっている）'], ['+', '高い（上がっている）']], flSg(r))}
