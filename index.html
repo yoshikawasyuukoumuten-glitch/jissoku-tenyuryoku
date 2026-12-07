@@ -113,7 +113,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/07-3';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/07-4';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -1607,6 +1607,10 @@ function draw() {
   if (sel && sel.t === 'room') { const p = PL.find(q => q.r.id === sel.id); if (p) for (const hd of handles(p)) {   // 大きさを変えるつまみ
     const [x, y] = P(hd.w).map(Number), n = hd.g.n;
     out.push(`<circle cx="${x}" cy="${y}" r="11" fill="#fff" stroke="#ef6c00" stroke-width="2.4"/><line x1="${x - n[0] * 6}" y1="${y - n[1] * 6}" x2="${x + n[0] * 6}" y2="${y + n[1] * 6}" stroke="#ef6c00" stroke-width="2.4" stroke-linecap="round"/>`); } }
+  if (sel && sel.t === 'part') { const p = PL.find(q => q.r.id === sel.rid); if (p) for (const hd of partHandles(p, sel.draft)) {   // 柱型などのつまみ
+    const [x, y] = P(hd.w).map(Number), u = hd.u;
+    out.push(hd.mv ? `<circle cx="${x}" cy="${y}" r="9" fill="#ef6c00" stroke="#fff" stroke-width="2"/>`
+      : `<circle cx="${x}" cy="${y}" r="9" fill="#fff" stroke="#ef6c00" stroke-width="2.4"/><line x1="${x - u[0] * 5}" y1="${y - u[1] * 5}" x2="${x + u[0] * 5}" y2="${y + u[1] * 5}" stroke="#ef6c00" stroke-width="2.4" stroke-linecap="round"/>`); } }
   if (sel && sel.t === 'room' && sel.tap) { const p = PL.find(q => q.r.id === sel.id); if (p) { const [x, y] = P([p.ox + sel.tap[0], p.oy + sel.tap[1]]); out.push(`<circle cx="${x}" cy="${y}" r="7" fill="none" stroke="#ef6c00" stroke-width="2.4"/><circle cx="${x}" cy="${y}" r="2" fill="#ef6c00"/>`); } }
   if (sketch) out.push(`<text x="14" y="30" font-size="18" font-weight="bold" fill="#e65100">${sketch.mode === 'part' ? '✏️ 袖壁は壁から線、柱型は壁に付けて四角、独立柱は部屋の中に四角' : '✏️ 部屋の形を、指でぐるっと1周なぞってください'}</text>`);
   svg.innerHTML = out.join('');
@@ -1758,6 +1762,44 @@ function partPoly(p, q) {                // 柱型・袖壁・独立柱の形（
     return {fill: w, edges: w.map((v, i) => [v, w[(i + 1) % 4]]), hitP: w};
   }
   return null;
+}
+// ---------- 柱型・袖壁・独立柱をつまみで直す（2026-12-07 信明さん「柱型とかもドラッグで寸法変更できる？」「選択してから」） ----------
+// 入力中（選んだ）の柱型・袖壁・独立柱に、オレンジの丸：白い丸＝その面を動かす（出・幅・大きさ）、ぬった丸＝全体を動かす。数字は「だいたい」になる。
+function partHandles(p, d) {
+  if (!d || !(isWallPart(d) || d.kind === 'post')) return [];
+  const pp = partPoly(p, d); if (!pp) return [];
+  if (pp.g) {
+    const g = pp.g, s0 = pp.sp.s0, s1 = pp.sp.s1, m = (s0 + s1) / 2, h = [{k: 'd', w: at(g, m, d.d), u: g.n}];
+    if (d.kind === 'col') h.push({k: 's0', w: at(g, s0, d.d / 2), u: [-g.d[0], -g.d[1]]}, {k: 's1', w: at(g, s1, d.d / 2), u: g.d});
+    h.push({k: 'mv', w: at(g, m, d.kind === 'col' ? d.d / 2 : d.d * 0.45), u: g.d, mv: true});
+    return h;
+  }
+  const f = pp.fill, x0 = f[0][0], y0 = f[0][1], x1 = f[2][0], y1 = f[2][1], cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  return [{k: 'L', w: [x0, cy], u: [-1, 0]}, {k: 'R', w: [x1, cy], u: [1, 0]}, {k: 'T', w: [cx, y0], u: [0, -1]}, {k: 'B', w: [cx, y1], u: [0, 1]}, {k: 'mv', w: [cx, cy], u: [1, 0], mv: true}];
+}
+function partDrag(gq, w) {                // つまみを w（図の上）まで動かした：入力中の数字を直す（近づけて見ているときは 10、ふだんは 50 単位）
+  const d = sel.draft, b = gq.base, p = PL.find(q => q.r.id === sel.rid); if (!p) return;
+  const r = p.r, st = V.s >= 0.1 ? 10 : 50, rs = v => Math.round(v / st) * st, mv = [w[0] - gq.w0[0], w[1] - gq.w0[1]];
+  if (isWallPart(b)) {
+    const g = geo(p, b.side), sp = partSpan(r, b), wl = wallL(r, b.side); if (!sp || !wl) return;
+    const ds = mv[0] * g.d[0] + mv[1] * g.d[1], dn = mv[0] * g.n[0] + mv[1] * g.n[1];
+    if (gq.k === 'd') { d.d = Math.max(50, rs(b.d + dn)); d.approx = true; return; }
+    let s0 = sp.s0, s1 = sp.s1;
+    if (gq.k === 's0') s0 = Math.min(s1 - 50, s0 + ds); else if (gq.k === 's1') s1 = Math.max(s0 + 50, s1 + ds); else { s0 += ds; s1 += ds; }
+    if (b.kind === 'col') d.w = Math.max(50, rs(s1 - s0));
+    const from = (b.pos || 'dist') === 'dist' ? (b.from || 'left') : ((s0 + s1) / 2 <= wl.L / 2 ? 'left' : 'right');
+    d.pos = 'dist'; d.from = from;
+    d.dist = from === 'right' ? rs((isShin(r) ? wl.c1 : wl.L) - s1) : rs(s0 - (isShin(r) ? wl.c0 : 0));
+    d.approx = true; return;
+  }
+  const S = shapeOf(r), off = ceilOff(r), pr = postRect(r, b) || postRect(r, {...b, w: b.w || 150, dp: b.dp || 150}); if (!S || !pr) return;
+  let [x0, y0] = pr[0], [x1, y1] = pr[2];
+  if (gq.k === 'L') x0 = Math.min(x1 - 50, x0 + mv[0]); else if (gq.k === 'R') x1 = Math.max(x0 + 50, x1 + mv[0]);
+  else if (gq.k === 'T') y0 = Math.min(y1 - 50, y0 + mv[1]); else if (gq.k === 'B') y1 = Math.max(y0 + 50, y1 + mv[1]);
+  else { x0 += mv[0]; x1 += mv[0]; y0 += mv[1]; y1 += mv[1]; }
+  d.w = Math.max(50, rs(x1 - x0)); d.dp = Math.max(50, rs(y1 - y0));
+  d.dx = d.fx === 'right' ? rs(S.W + off - x1) : rs(x0 + off); d.dy = d.fy === 'bottom' ? rs(S.H + off - y1) : rs(y0 + off);
+  d.approx = true;
 }
 function drawParts(p) {                  // 柱型・袖壁・独立柱は壁の色でぬって線、梁型は点線（2026-12-03 信明さん）
   const r = p.r, S = shapeOf(r); if (!S) return;
@@ -1939,8 +1981,13 @@ svg.addEventListener('pointerdown', e => {
       if (hd) gest.rsz = {id: p.r.id, k: hd.k, w0: w};                                   // つまみ：大きさを変える
       else if (p && inPoly(w, offsetPoly(innW(p), -T()))) gest.room = {id: p.r.id, ox: p.ox, oy: p.oy};
     }
+    if (sel && sel.t === 'part') {         // 入力中の柱型などのつまみ
+      const p = PL.find(q => q.r.id === sel.rid), w = [x / V.s + V.x, y / V.s + V.y];
+      const hd = p && partHandles(p, sel.draft).map(hh => [Math.hypot(hh.w[0] - w[0], hh.w[1] - w[1]), hh]).filter(a => a[0] < 22 / V.s).sort((a, b) => a[0] - b[0]).map(a => a[1])[0];
+      if (hd) gest.qh = {k: hd.k, w0: w, base: clone(sel.draft)};
+    }
     if (sel && sel.t === 'all') gest.all = true;   // この階をまとめて動かす
-    else { clearTimeout(lpTimer); lpTimer = setTimeout(() => longPress(x, y), 450); }
+    else if (!gest.qh) { clearTimeout(lpTimer); lpTimer = setTimeout(() => longPress(x, y), 450); }
   }
   else if (pts.size === 2) {
     clearTimeout(lpTimer); endDrag();
@@ -1956,11 +2003,12 @@ svg.addEventListener('pointermove', e => {
       for (const [a, b] of [['fill', 'none'], ['stroke', '#ef6c00'], ['stroke-width', '3'], ['stroke-linejoin', 'round'], ['stroke-linecap', 'round']]) el.setAttribute(a, b); svg.appendChild(el); }
     el.setAttribute('points', gest.sc.map(a => a.join(',')).join(' ')); return;
   }
-  if (gest.m === 'tap' || gest.m === 'pan' || gest.m === 'drag' || gest.m === 'resize') {
+  if (gest.m === 'tap' || gest.m === 'pan' || gest.m === 'drag' || gest.m === 'resize' || gest.m === 'qres') {
     const [x, y] = rel(e);
     if (gest.m === 'tap' && Math.hypot(x - gest.sx, y - gest.sy) > 10) {
       clearTimeout(lpTimer);
-      if (gest.rsz) {                       // 大きさを変え始める
+      if (gest.qh) gest.m = 'qres';         // 柱型などを、つまみで直し始める
+      else if (gest.rsz) {                  // 大きさを変え始める
         freezeFloor(floor); const r = room(gest.rsz.id), before0 = JSON.stringify(D);
         if (PHK[r.shape || 'rect'] && !shapeOf(r)) { const t0 = phRoom(r); for (const k of PHK[r.shape || 'rect']) if (!r[k]) r[k] = t0[k]; }   // 仮の形（目盛り4つ角）から始める
         if (r.shape === 'trap' && r.sl) { const c = trapCheck(r); if (c && c.lb > 0) r.lb = Math.round(c.lb); r.sl = null; gest.rsz.slOff = true; }   // 台形の形が変わる：斜めの壁の実測は測り直し
@@ -1977,6 +2025,7 @@ svg.addEventListener('pointermove', e => {
     }
     if (gest.m === 'pan') { V.x = gest.vx - (x - gest.sx) / V.s; V.y = gest.vy - (y - gest.sy) / V.s; draw(); }
     if (gest.m === 'resize') { resizeTo(gest.rsz, [x / V.s + V.x, y / V.s + V.y]); draw(); }
+    if (gest.m === 'qres') { partDrag(gest.qh, [x / V.s + V.x, y / V.s + V.y]); draw(); }
     if (gest.m === 'dragall') {
       for (const s0 of gest.start) room(s0.id).pos = {x: s0.x, y: s0.y};
       const ps = placed(floor), [dx, dy] = lowerSnap(ps, Math.round((x - gest.sx) / V.s), Math.round((y - gest.sy) / V.s));
@@ -1999,8 +2048,9 @@ function pend(e) {
   if (!pts.has(e.pointerId)) return;
   clearTimeout(lpTimer);
   if (gest && gest.m === 'sketch') { const g = gest; gest = {m: 'done'}; if (e.type === 'pointerup' && pts.size === 1) finishSketch(g.ws); else draw(); }
-  if (gest && gest.m === 'tap' && !gest.lp && pts.size === 1 && e.type === 'pointerup') { const [x, y] = rel(e); onTap(x / V.s + V.x, y / V.s + V.y); }
+  if (gest && gest.m === 'tap' && !gest.lp && !gest.qh && pts.size === 1 && e.type === 'pointerup') { /* 柱型などのつまみを軽く触っただけのときは、何もしない */ const [x, y] = rel(e); onTap(x / V.s + V.x, y / V.s + V.y); }
   if (gest && gest.m === 'drag') endDrag();
+  if (gest && gest.m === 'qres') { gest = {m: 'done'}; panel(); draw(); toast(`${PK[sel.draft.kind]}：${partText(sel.draft)}（だいたい）。よければ「決める」`); }
   if (gest && gest.m === 'resize') { const rz = gest.rsz, r = room(rz.id); gest = {m: 'done'};
     if (rz.before !== JSON.stringify(D)) { hist.push(rz.before); if (hist.length > 100) hist.shift(); dirty = true; }
     refresh(); toast(`「${r.name || '部屋'}」の大きさ：${shapeText(r)}${isShin(r) ? '（芯々）' : '（内法）'}${r.shape === 'trap' ? '。斜めの壁は測って入れてください' : ''}`); }
@@ -2616,6 +2666,7 @@ function partHTML() {                    // 柱型・袖壁・独立柱・梁型
     ${hnum ? `<div class="row" style="margin-top:8px">${inp('q.h', d.h, '', d.h == null)}<span class="unit">mm（床から）</span></div>` : ''}</div>`;
   const ap = d.approx ? '<span class="unit" style="color:#d32f2f">だいたいの数字です</span>' : '';
   let h = `<h2>${PK[d.kind]}を${sel.isNew ? '足す' : '直す'}　<small style="font-size:15px;color:#607d8b">${esc(r.name || '')}</small></h2>`;
+  if (d.kind !== 'beam') h += `<div class="hint">図のオレンジの丸を引っぱっても直せます（白い丸＝その面を動かして${d.kind === 'post' ? '大きさ' : d.kind === 'col' ? '出・幅' : '出'}、ぬった丸＝${d.kind === 'post' ? '柱ごと動かす' : '壁にそって動かす'}）。数字は「だいたい」になります。</div>`;
   if (wp) {
     const pos = d.pos || 'dist';
     h += `<div class="fld"><label>どの壁か（図の壁を触っても選べます）</label>${seg('q.side', wallsSorted(r).map(s2 => [s2, wnameS(r, s2)]), d.side, !d.side)}</div>
