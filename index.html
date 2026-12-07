@@ -113,7 +113,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/07-2';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/07-3';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -2334,6 +2334,7 @@ function roomHTML(r) {
     <h2>部屋　${esc(r.name || '')}</h2>
     <div class="btns" style="margin:4px 0 6px"><button data-a="r.copy">この部屋をコピーする</button><button class="dan" data-a="r.del">この部屋を消す</button></div><!-- 上の方に（2026-12-04 信明さん） -->
     <div class="hint" style="margin-bottom:8px">コピーは、大きさ・向き・天井高・扉・窓・開口まで同じ部屋を、横に足します。名前は番号つき（洋室 → 洋室2）。指で動かしてくっつけます。</div>
+    ${partSketchBtn(r)}<!-- 手書きのボタンは、スクロールしなくても押せる上の方に（2026-12-07 信明さん） -->
     ${sel && sel.tap ? `<div class="tapbox"><div class="hint">図の触った所（オレンジの丸）に足す</div><div class="btns" style="margin-top:4px"><button class="pri" data-a="tp.add" data-v="post">＋ 独立柱</button><button class="pri" data-a="tp.add" data-v="beam">＋ 梁型</button><button class="pri" data-a="tc.add">＋ 下がり天井</button></div></div>` : ''}
     ${shapeHTML(r)}<!-- 部屋の形は、いちばん上（2026-12-04 信明さん） -->
     ${partListHTML(r)}<!-- 柱型・袖壁の欄は、部屋の形のすぐ下（2026-12-07 信明さん） -->
@@ -2603,9 +2604,8 @@ function partListHTML(r) {               // 部屋の欄の「柱型・袖壁・
   const ins = qs.filter(q => !isWallPart(q)); if (ins.length) list += `<div class="w">部屋の中・天井</div>` + ins.map(b).join('');
   const others = qs.filter(q => isWallPart(q) && !wallIds(r).includes(q.side)); if (others.length) list += `<div class="w">壁がまだ</div>` + others.map(b).join('');
   return `<h3>柱型・袖壁・独立柱・梁型</h3>
-    <div class="hint">柱型・袖壁は図の壁を、独立柱・梁型は図の部屋の中を触っても足せます。床面積からは引きません。</div>
+    <div class="hint">柱型・袖壁は図の壁を、独立柱・梁型は図の部屋の中を触っても足せます。指で描くときは、部屋の欄の上の方（コピー・消すの下）の「✏️ 指で描く」。床面積からは引きません。</div>
     <div class="btns" style="margin-top:4px">${Object.entries(PK).map(([k, v]) => `<button data-a="addpart" data-v="${k}" style="font-size:15px;min-height:42px;padding:6px 10px">＋ ${v}</button>`).join('')}</div>
-    ${partSketchBtn(r)}
     <div class="list">${list}</div>`;
 }
 function partHTML() {                    // 柱型・袖壁・独立柱・梁型を足す・直す
