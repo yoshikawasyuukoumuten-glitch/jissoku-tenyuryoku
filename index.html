@@ -113,7 +113,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/07-1';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/07-2';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -2336,6 +2336,7 @@ function roomHTML(r) {
     <div class="hint" style="margin-bottom:8px">コピーは、大きさ・向き・天井高・扉・窓・開口まで同じ部屋を、横に足します。名前は番号つき（洋室 → 洋室2）。指で動かしてくっつけます。</div>
     ${sel && sel.tap ? `<div class="tapbox"><div class="hint">図の触った所（オレンジの丸）に足す</div><div class="btns" style="margin-top:4px"><button class="pri" data-a="tp.add" data-v="post">＋ 独立柱</button><button class="pri" data-a="tp.add" data-v="beam">＋ 梁型</button><button class="pri" data-a="tc.add">＋ 下がり天井</button></div></div>` : ''}
     ${shapeHTML(r)}<!-- 部屋の形は、いちばん上（2026-12-04 信明さん） -->
+    ${partListHTML(r)}<!-- 柱型・袖壁の欄は、部屋の形のすぐ下（2026-12-07 信明さん） -->
     <div class="fld"><label>階</label>${seg('r.floor', [[1, '1階'], [2, '2階'], [3, '3階']], r.floor)}</div>
     <div class="fld"><label>部屋名</label>${seg('r.name', names.map(n => [n, esc(n)]), r.name, !r.name)}
       <div class="row" style="margin-top:8px"><input class="txt" data-k="r.name" value="${esc(r.name || '')}" placeholder="ほかの名前は、ここに書く" style="flex:1;width:auto"></div>
@@ -2354,7 +2355,6 @@ function roomHTML(r) {
     <div class="hint">下のボタンか、図の壁を触って足します。</div>
     <div class="btns" style="margin-top:4px"><button data-a="addop" data-v="door">＋ 扉</button><button data-a="addop" data-v="window">＋ 窓</button><button data-a="addop" data-v="open">＋ 開口</button></div>
     <div class="list">${ops}</div>
-    ${partListHTML(r)}
     ${eqListHTML(r)}
     ${photoListHTML(r)}
     ${stairHTML(r)}
