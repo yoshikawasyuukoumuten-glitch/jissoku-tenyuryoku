@@ -79,7 +79,18 @@ button:disabled{opacity:.35}
 .dl .path{font-size:15px;color:#455a64;margin:6px 0}
 .dl button.f::before{content:"📁 "} .dl button.j::before{content:"📄 "}
 #toast{z-index:20;position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#263238;color:#fff;padding:10px 18px;border-radius:10px;font-size:15px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%;text-align:center}
-@media (max-width:820px){#main{flex-direction:column}#rcol{width:100%;height:48%;border-left:0;border-top:1px solid #b0bec5}#top .st.hide{display:none}}
+/* 数字の欄のテンキー（2026-12-07） */
+#tk{display:none;border-top:2px solid #90a4ae;background:#eceff1;padding:6px 8px 8px}
+#tk .tkrow{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+#tk_d{flex:1;font-size:22px;font-weight:bold;background:#fff;border:2px solid var(--sel);border-radius:8px;padding:4px 10px;min-height:44px;line-height:32px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#tk .tkrow button{min-height:44px;font-size:15px;padding:4px 10px}
+#tk .tkg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+#tk .tkg button{min-height:54px;font-size:24px;font-weight:bold;padding:0}
+#tk .tkg button.op{background:#fff3e0}
+#tk .tkg button.nx{background:#1565c0;color:#fff;border-color:#1565c0;font-size:18px}
+.fld input.tkon{border-color:var(--sel);box-shadow:0 0 0 3px rgba(239,108,0,.25)}
+#tk{flex-shrink:0}
+@media (max-width:820px){#tk .tkg button{min-height:42px;font-size:20px}#tk .tkrow button,#tk_d{min-height:38px;line-height:26px}#main{flex-direction:column}#rcol{width:100%;height:48%;border-left:0;border-top:1px solid #b0bec5}#top .st.hide{display:none}}
 </style>
 </head>
 <body>
@@ -105,6 +116,15 @@ button:disabled{opacity:.35}
       <div class="vrow"><button class="pri" id="v_ok">入れる</button><button id="v_clear">消す</button><button id="v_say" style="margin-left:auto">🔊 読み上げ</button></div>
     </div>
     <div id="side"></div>
+    <div id="tk">
+      <div class="tkrow"><div id="tk_d"></div><button data-tk="voice">🎤 声で</button><button data-tk="close">閉じる</button></div>
+      <div class="tkg">
+        <button data-tk="7">7</button><button data-tk="8">8</button><button data-tk="9">9</button><button data-tk="bs" class="op">⌫</button>
+        <button data-tk="4">4</button><button data-tk="5">5</button><button data-tk="6">6</button><button data-tk="-" class="op">−</button>
+        <button data-tk="1">1</button><button data-tk="2">2</button><button data-tk="3">3</button><button data-tk="+" class="op">＋</button>
+        <button data-tk="0">0</button><button data-tk="00">00</button><button data-tk="c" class="op">C</button><button data-tk="next" class="nx">次へ</button>
+      </div>
+    </div>
   </div>
 </div>
 <input type="file" id="file" accept=".json,application/json" hidden>
@@ -113,7 +133,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/07-4';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/07-5';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -2209,8 +2229,9 @@ function onTap(wx, wy) {
 
 // ---------- 右の欄 ----------
 const seg = (a, items, cur, miss) => `<div class="seg${miss ? ' miss' : ''}">${items.map(([v, l]) => `<button data-a="${a}" data-v="${esc(v)}" class="${String(cur) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
-// 数字の欄：iPad は inputmode="numeric" だとキーボードにマイクが出ない（2026-12-03 信明さん）。ふつうのキーボードにして、声で入れた字は spokenNum で数字にする
-const inp = (k, v, ph = '', miss = false) => `<input data-k="${k}" data-num="1" inputmode="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="next" value="${v == null ? '' : v}" placeholder="${ph}" class="${miss ? 'miss' : ''}">`;
+// 数字の欄：iPad は inputmode="numeric" だとキーボードにマイクが出ない（2026-12-03 信明さん）。声で入れた字は spokenNum で数字にする
+// 2026-12-07 から：触るとアプリのテンキー（電卓型）を出す（inputmode="none" で iPad のキーボードは出さない）。テンキーの「🎤 声で」で、ふつうのキーボードに切り替え
+const inp = (k, v, ph = '', miss = false) => `<input data-k="${k}" data-num="1" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="next" value="${v == null ? '' : v}" placeholder="${ph}" class="${miss ? 'miss' : ''}">`;
 function checks(onlyRoom) {               // 測り忘れ・おかしい所
   const res = [];
   for (const r of D.rooms) {
@@ -2715,7 +2736,7 @@ function eqListHTML(r) {                 // 部屋の欄の「設備」
 }
 function eqHTML() {                      // 設備を足す・直す
   const d = sel.draft, r = room(sel.rid), k = EQK[d.kind], ceil = isCeil(d), basis = !eqFace(r, d) ? '通り芯' : (ceil ? '壁の面' : '角');
-  let h = `<h2>${k.n}を${sel.isNew ? '足す' : '直す'}　<small style="font-size:15px;color:#607d8b">${esc(r.name || '')}</small></h2><div class="hint">数字の欄を触って、キーボードのマイク🎤で数字だけ言っても入ります（例：「1690」）。</div>`;
+  let h = `<h2>${k.n}を${sel.isNew ? '足す' : '直す'}　<small style="font-size:15px;color:#607d8b">${esc(r.name || '')}</small></h2><div class="hint">数字の欄を触るとテンキーが出ます（＋・−で足し算・引き算も）。声で入れるときは、テンキーの「🎤 声で」を押して、キーボードのマイクで数字だけ言います（例：「1690」）。</div>`;
   if (k.t.length > 1) h += `<div class="fld"><label>種類</label>${seg('e.type', k.t.map(x => [x, x]), d.type, !d.type)}</div>`;
   if (!ceil) {
     h += `<div class="fld"><label>どの壁か（図の壁を触っても選べます）</label>${seg('e.side', wallsSorted(r).map(s2 => [s2, wnameS(r, s2)]), d.side, !d.side)}</div>
@@ -2757,7 +2778,7 @@ function opHTML() {
   const cp = sel.copy ? `<div class="tapbox" style="margin-bottom:8px"><b>コピー中</b>：${sel.placed || d.side ? `${esc(r.name || '部屋')}の${wnameS(r, d.side)}の壁に付けます。寄り寸法を測って直し、「決める」。ちがう壁なら、図でその壁を触り直す。` : '同じ物を付ける壁を、図で触ってください（ほかの部屋の壁でもよい）。種類・W・H・高さなどは同じです。'}</div>` : '';
   const types = c === 'door' ? DOORS : c === 'window' ? WINDOWS : null;
   const back = sel.isNew || sel.copy ? '' : `<div class="btns" style="margin:4px 0 8px"><button class="dan" data-a="d.del" style="font-size:15px;min-height:42px">この${CAT[c]}をなくして、普通の壁に戻す</button></div>`;   // 2026-12-04 信明さん：間違えて付けた扉・窓・開口を壁に戻す
-  return `<h2>${CAT[c]}を${sel.copy ? 'コピーして足す' : sel.isNew ? '足す' : '直す'}　<small style="font-size:15px;color:#607d8b">${esc(r.name || '')}</small></h2>${back}${cp}<div class="hint">数字の欄を触って、キーボードのマイク🎤で数字だけ言っても入ります（例：「1690」）。</div>
+  return `<h2>${CAT[c]}を${sel.copy ? 'コピーして足す' : sel.isNew ? '足す' : '直す'}　<small style="font-size:15px;color:#607d8b">${esc(r.name || '')}</small></h2>${back}${cp}<div class="hint">数字の欄を触るとテンキーが出ます（＋・−で足し算・引き算も）。声で入れるときは、テンキーの「🎤 声で」を押して、キーボードのマイクで数字だけ言います（例：「1690」）。</div>
     ${types ? `<div class="fld"><label>種類</label>${seg('d.type', types.map(x => [x, x]), d.type, !d.type)}</div>` : ''}
     <div class="fld"><label>どの壁か（図の壁を触っても選べます）</label>${seg('d.side', wallsSorted(r).map(s => [s, `${wnameS(r, s)}　${wlenE(r, s) ? fmt(wlenE(r, s)) : ''}`]), d.side, !d.side)}</div>
     ${needHinge(d) ? `<div class="fld"><label>${isOyako(d) ? '親扉（大きい方）の吊り元' : '吊り元'}（ちょうつがい側）。部屋の中から見て</label>${seg('d.hinge', [['left', '左'], ['right', '右']], d.hinge, !d.hinge)}</div>` : ''}
@@ -3014,6 +3035,62 @@ $('#side').addEventListener('click', e => {
   refresh();
 });
 let snap = null;
+// ---------- 数字の欄のテンキー（2026-12-07 信明さん「寸法の数字を打つ所は、電卓のようなテンキーがすぐ出るように」→ 自前の電卓型・声のボタン付き） ----------
+// 数字の欄（data-num）を触ると、右の列の下に出る。＋・−で足し算・引き算（欄には答えが入る）。「次へ」で次の数字の欄。「🎤 声で」でふつうのキーボード（マイク）に。
+const tk = {el: null, k: null, ex: '', fresh: true};
+function tkEval(ex) { let t = 0, ok = false; for (const [, sg, d] of ex.matchAll(/([+\-]?)(\d+)/g)) { t += (sg === '-' ? -1 : 1) * +d; ok = true; } return ok ? t : null; }
+function tkDisp() { const v = tkEval(tk.ex); $('#tk_d').textContent = tk.ex === '' ? '（空）' : tk.ex.replace(/-/g, '−').replace(/\+/g, '＋') + (/[+\-]/.test(tk.ex) && v != null ? ' ＝ ' + fmt(v) : ''); }
+function tkCommit(el) { if (el && document.contains(el)) el.dispatchEvent(new Event('change', {bubbles: true})); }   // 「元に戻す」に入れる
+function tkShow(el) {
+  if (tk.el && tk.el !== el) { tk.el.classList.remove('tkon'); tkCommit(tk.el); }
+  tk.el = el; tk.k = el.dataset.k; tk.ex = (el.value || '').replace(/[^\d]/g, ''); tk.fresh = true;
+  el.classList.add('tkon'); $('#tk').style.display = 'block'; $('#side').style.paddingBottom = '12px'; tkDisp();
+  setTimeout(() => { if (tk.el === el) el.scrollIntoView({block: 'nearest'}); }, 0);
+}
+function tkHide(commit = true) {
+  const el = tk.el; tk.el = null; $('#tk').style.display = 'none'; $('#side').style.paddingBottom = '';
+  if (el) { el.classList.remove('tkon'); if (commit) tkCommit(el); }
+}
+function tkKey(k) {
+  if (!tk.el) return;
+  if (/^\d+$/.test(k)) { if (tk.fresh) tk.ex = ''; tk.ex = (tk.ex + k).replace(/(^|[+\-])0+(?=\d)/g, '$1'); }   // 初めの数字は、前の数字と入れかえ
+  else if (k === '+' || k === '-') { if (tk.ex === '') return; tk.ex = tk.ex.replace(/[+\-]$/, '') + k; }
+  else if (k === 'bs') tk.ex = tk.ex.slice(0, -1);
+  else if (k === 'c') tk.ex = '';
+  tk.fresh = false;
+  const el = tk.el, v = tkEval(tk.ex);
+  el.value = tk.ex === '' || v == null ? '' : String(v);
+  el.dispatchEvent(new Event('input', {bubbles: true})); tkDisp();
+}
+function tkNext() {
+  const el = tk.el, all = [...document.querySelectorAll('#side input[data-num]')], nx = all[all.indexOf(el) + 1];
+  tkHide(true); if (nx) nx.focus(); else if (el) el.blur();
+}
+function tkVoice() {
+  const el = tk.el; if (!el) return;
+  tkHide(true); el.blur(); el.dataset.voice = '1'; el.setAttribute('inputmode', 'text'); el.focus();   // 離れてから声の印を付ける（離れたときに印を消すため）
+  toast('キーボードのマイク🎤で、数字だけ言ってください');
+}
+$('#tk').addEventListener('mousedown', e => e.preventDefault());   // 押しても、数字の欄から離れない（パソコン）
+$('#tk').addEventListener('click', e => {
+  const b = e.target.closest('[data-tk]'); if (!b) return;
+  const k = b.dataset.tk;
+  if (k === 'close') { tkHide(true); if (document.activeElement && document.activeElement.dataset && document.activeElement.dataset.num) document.activeElement.blur(); }
+  else if (k === 'next') tkNext();
+  else if (k === 'voice') tkVoice();
+  else tkKey(k);
+});
+$('#side').addEventListener('focusin', e => {            // 先に（「元に戻す」の控えより先に）：前の欄の数字を入れてから、テンキーを出す
+  const el = e.target;
+  if (el.dataset && el.dataset.num && !el.dataset.voice) { if (tk.el !== el) tkShow(el); }
+  else if (tk.el && el !== tk.el) tkHide(true);
+}, true);
+$('#side').addEventListener('focusout', e => { const el = e.target; if (el.dataset && el.dataset.voice) { delete el.dataset.voice; el.setAttribute('inputmode', 'none'); } });   // 声のあとは、またテンキー
+new MutationObserver(() => {                             // 欄が書き直されたとき：同じ欄があれば続ける、なければしまう
+  if (!tk.el || document.contains(tk.el)) return;
+  const n = [...document.querySelectorAll('#side input[data-num]')].find(x => x.dataset.k === tk.k);
+  if (n) { tk.el = n; n.classList.add('tkon'); } else tkHide(false);
+}).observe($('#side'), {childList: true, subtree: true});
 $('#side').addEventListener('focusin', e => { if (e.target.dataset.k) snap = JSON.stringify(D); });
 $('#side').addEventListener('input', e => {
   const k = e.target.dataset.k; if (!k) return;
