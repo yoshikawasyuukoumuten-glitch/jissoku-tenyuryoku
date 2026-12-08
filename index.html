@@ -177,7 +177,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/08-4';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/08-5';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -1596,7 +1596,7 @@ function drawPhotos(p) {
 function photoTopHTML(r, side) {         // 部屋・壁の欄の上の方：写真を撮る・選ぶボタンと、入れた写真の小さい列（2026-12-08 信明さん「スクロールするのが億劫」）
   const nums = photoNums(), ps = (r.photos || []).filter(ph => !side || ph.side === side);
   return `<div class="btns" style="margin-top:4px"><button data-a="ph.add" ${side ? `data-v="${side}"` : ''} style="font-size:15px;min-height:42px">📷 ${side ? 'この壁の' : ''}写真を撮る・選ぶ</button></div>`
-    + (ps.length ? `<div class="phrow">${ps.map(ph => `<button data-a="ph" data-v="${ph.id}"><img data-ph="${ph.id}" alt=""><span>写真 ${nums[ph.id]}${!side && ph.side && wallIds(r).includes(ph.side) ? '・' + wnameS(r, ph.side) : ''}${(ph.marks || []).length ? '・✏️' : ''}</span></button>`).join('')}</div>` : '');
+    + (ps.length ? `<div class="phrow">${ps.map(ph => `<button data-a="ph" data-v="${ph.id}"><img data-ph="${ph.id}" alt=""><span>写真 ${nums[ph.id]}${!side && ph.side && wallIds(r).includes(ph.side) ? '・' + wnameS(r, ph.side) : ''}</span></button>`).join('')}</div>` : '');
 }
 function photoListHTML(r) {
   const nums = photoNums(), ps = r.photos || [];
@@ -1610,7 +1610,7 @@ function photoHTML() {
   const {r, ph} = f, n = photoNums()[ph.id];
   return `<button data-a="room" data-v="${r.id}" style="font-size:15px;min-height:40px">← 部屋に戻る</button>
     <h2>写真 ${n}　<small style="font-size:15px;color:#607d8b">${esc(r.name || '')}</small></h2>
-    <div class="btns" style="margin-top:4px"><button data-a="ph.pen" class="pri" style="font-size:16px;min-height:46px">✏️ ペンで寸法を書き込む</button></div>
+    <!-- 「✏️ ペンで寸法を書き込む」のボタンは、2026-12-08 信明さん「やっぱり写真で書き込むのはやめる」で外した（しくみ phxOpen などは残してある） -->
     <div class="phwrap" style="width:min(100%, calc(52vh * ${(ph.w / ph.h || 1).toFixed(4)}));aspect-ratio:${ph.w || 4} / ${ph.h || 3}"><img data-ph="${ph.id}" alt="">${(ph.marks || []).length ? `<svg viewBox="0 0 ${ph.w} ${ph.h}" xmlns="http://www.w3.org/2000/svg">${marksSVG(ph, ph.w / 300, null)}</svg>` : ''}</div>
     ${(ph.marks || []).length ? `<div class="hint">書き込み：${ph.marks.map(m => `${m.v != null ? fmt(m.v) : '?'}${m.lb ? '（' + esc(m.lb) + '）' : ''}`).join('・')}</div>` : ''}
     <div class="fld"><label>どの壁の写真か（図に番号が出ます）</label>${seg('ph.side', [...wallsSorted(r).map(s2 => [s2, wnameS(r, s2) + 'の壁']), ['', '部屋だけ（壁なし）']], ph.side && wallIds(r).includes(ph.side) ? ph.side : '')}</div>
