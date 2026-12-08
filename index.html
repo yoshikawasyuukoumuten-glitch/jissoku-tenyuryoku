@@ -79,6 +79,21 @@ button:disabled{opacity:.35}
 .dl .path{font-size:15px;color:#455a64;margin:6px 0}
 .dl button.f::before{content:"📁 "} .dl button.j::before{content:"📄 "}
 #toast{z-index:20;position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#263238;color:#fff;padding:10px 18px;border-radius:10px;font-size:15px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%;text-align:center}
+/* 部品のアイコン（2026-12-08）：図の左に分け方のボタン、触ると右にアイコン。図へ引っぱって置く */
+#pal{position:absolute;left:8px;top:58px;bottom:8px;z-index:2;display:flex;gap:6px;align-items:flex-start;pointer-events:none}
+#pal_c{display:flex;flex-direction:column;gap:5px;pointer-events:auto;max-height:100%;overflow-y:auto}
+#pal_c button{width:62px;min-height:44px;padding:3px 2px;font-size:13px;font-weight:bold;line-height:1.15;background:#fff}
+#pal_c button.on{background:#ef6c00;color:#fff;border-color:#ef6c00}
+#pal_c button.hd{min-height:34px;font-size:12px;font-weight:normal;background:#eceff1}
+#pal_i{pointer-events:auto;background:rgba(255,255,255,.97);border:1.5px solid #b0bec5;border-radius:10px;padding:6px;display:grid;grid-template-columns:repeat(2,78px);gap:6px;max-height:100%;overflow-y:auto;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+#pal_i[hidden]{display:none}
+#pal_i .pi{display:flex;flex-direction:column;align-items:center;gap:1px;padding:4px 2px;border:1.5px solid #cfd8dc;border-radius:8px;background:#fff;font-size:12px;line-height:1.15;text-align:center;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+#pal_i .pi svg{width:44px;height:44px;pointer-events:none}
+#pal_i .ph{grid-column:1 / -1;font-size:12px;color:#607d8b;line-height:1.3}
+#palg{position:fixed;z-index:30;pointer-events:none;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center}
+#palg[hidden]{display:none}
+#palg svg{width:52px;height:52px;background:rgba(255,255,255,.9);border:2px solid #ef6c00;border-radius:10px}
+#palg span{margin-top:4px;background:#263238;color:#fff;font-size:13px;padding:2px 8px;border-radius:8px;white-space:nowrap}
 /* 写真にペンで寸法を書き込む画面（2026-12-08） */
 #phx{position:fixed;inset:0;z-index:15;background:#263238;display:flex;flex-direction:column}
 #phx[hidden]{display:none}
@@ -126,6 +141,7 @@ button:disabled{opacity:.35}
 <div id="main">
   <div id="plan">
     <div id="floors"></div>
+    <div id="pal"><div id="pal_c"></div><div id="pal_i" hidden></div></div>
     <svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg>
     <div id="start"></div>
   </div>
@@ -153,11 +169,12 @@ button:disabled{opacity:.35}
   <div id="phx_top"><span id="phx_t"></span><span class="sp"></span><button id="phx_undo">元に戻す</button><button id="phx_close" class="pri">閉じる</button></div>
   <div id="phx_body"><div id="phx_area"><div id="phx_box"><img id="phx_img" alt=""><svg id="phx_svg" xmlns="http://www.w3.org/2000/svg"></svg></div></div><div id="phx_pan"></div></div>
 </div>
+<div id="palg" hidden></div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/08-1';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/08-2';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -1593,6 +1610,143 @@ function photoHTML() {
     <div class="hint">${ph.fid ? `ドライブに保存してあります（実測 › ${esc(D.site)} › 写真 › ${esc(ph.file || '')}）。` : 'まだドライブに入っていません。「保存」で、写真もドライブに入ります。'}</div>
     <div class="btns"><button data-a="ph.done" class="pri">これでよい</button><button class="dan" data-a="ph.del">この写真を消す</button></div>`;
 }
+
+// ---------- 部品のアイコン（2026-12-08 信明さん「マイホームデザイナーみたいに部品、アイコンにしてほしい」→ 全部・引っぱって置く） ----------
+// 図の左：分け方（部屋・扉・窓・開口・設備・柱など）。触ると、となりにアイコンが出る。アイコンを図へ引っぱって置く：
+//   扉・窓・開口・壁の設備・柱型・袖壁 → いちばん近い壁（だいたいの寄り寸法）／天井の設備・独立柱・梁型 → 部屋の中／部屋の形・階段 → 空いた所に新しい部屋。
+//   置いたら、いつもの入力の欄が開く（数字は測って直す。「決める」で入る）。
+const IW = (x1, x2) => `<rect x="1" y="24" width="${x1 - 1}" height="7" fill="#90a4ae"/><rect x="${x2}" y="24" width="${39 - x2}" height="7" fill="#90a4ae"/>`;   // 壁（開いた所 x1〜x2）
+const IS = 'fill="none" stroke="#263238" stroke-width="1.6"';
+const ICO = {
+  rect: `<rect x="6" y="8" width="28" height="24" ${IS} stroke-width="2.4"/>`,
+  L: `<path d="M6 8H22V18H34V32H6Z" ${IS} stroke-width="2.4"/>`,
+  trap: `<path d="M6 8H26L34 32H6Z" ${IS} stroke-width="2.4"/>`,
+  walk: `<path d="M6 8H34V22H30V27H34V32H6Z" ${IS} stroke-width="2.4"/><path d="M10 28q6-10 14-6" fill="none" stroke="#ef6c00" stroke-width="1.8" stroke-dasharray="3 2"/>`,
+  st_straight: `<rect x="12" y="4" width="16" height="32" ${IS} stroke-width="2"/>${[9, 14, 19, 24, 29].map(y => `<line x1="12" y1="${y}" x2="28" y2="${y}" stroke="#263238" stroke-width="1"/>`).join('')}<path d="M20 33V8M17 11l3-4 3 4" fill="none" stroke="#d32f2f" stroke-width="1.6"/>`,
+  st_L: `<path d="M6 20H34V36H20V4" ${IS} stroke-width="0"/><rect x="20" y="4" width="14" height="32" ${IS} stroke-width="2"/><rect x="4" y="22" width="16" height="14" ${IS} stroke-width="2"/>${[8, 12, 16].map(x => `<line x1="${x}" y1="22" x2="${x}" y2="36" stroke="#263238" stroke-width="1"/>`).join('')}${[18, 13, 8].map(y => `<line x1="20" y1="${y}" x2="34" y2="${y}" stroke="#263238" stroke-width="1"/>`).join('')}<path d="M6 29H27V7M24 10l3-4 3 4" fill="none" stroke="#d32f2f" stroke-width="1.5"/>`,
+  st_U: `<rect x="5" y="4" width="30" height="32" ${IS} stroke-width="2"/><line x1="20" y1="14" x2="20" y2="36" stroke="#263238" stroke-width="1.6"/><line x1="5" y1="14" x2="35" y2="14" stroke="#263238" stroke-width="1"/>${[20, 26, 31].map(y => `<line x1="5" y1="${y}" x2="35" y2="${y}" stroke="#263238" stroke-width="1"/>`).join('')}<path d="M12 34V9H28V30M25 27l3 4 3-4" fill="none" stroke="#d32f2f" stroke-width="1.5"/>`,
+  '片開きドア': `${IW(8, 32)}<line x1="8" y1="27" x2="8" y2="3" stroke="#263238" stroke-width="2.2"/><path d="M8 3A24 24 0 0 1 32 27" fill="none" stroke="#263238" stroke-width="1" stroke-dasharray="2 2"/>`,
+  '両開きドア': `${IW(6, 34)}<line x1="6" y1="27" x2="6" y2="13" stroke="#263238" stroke-width="2.2"/><line x1="34" y1="27" x2="34" y2="13" stroke="#263238" stroke-width="2.2"/><path d="M6 13A14 14 0 0 1 20 27M34 13A14 14 0 0 0 20 27" fill="none" stroke="#263238" stroke-width="1" stroke-dasharray="2 2"/>`,
+  '片引き戸': `${IW(8, 32)}<rect x="8" y="19" width="26" height="3.5" fill="#fff" stroke="#263238" stroke-width="1.6"/><path d="M28 14H12M15 11l-3 3 3 3" fill="none" stroke="#263238" stroke-width="1.3"/>`,
+  '引き違い戸': `${IW(6, 34)}<rect x="6" y="24.5" width="15" height="3" fill="#fff" stroke="#263238" stroke-width="1.5"/><rect x="19" y="27.5" width="15" height="3" fill="#fff" stroke="#263238" stroke-width="1.5"/>`,
+  '折れ戸': `${IW(6, 34)}<path d="M6 27L13 17L20 27L27 17L34 27" fill="none" stroke="#263238" stroke-width="1.8"/>`,
+  '引込み戸': `${IW(14, 36)}<rect x="2" y="26" width="26" height="3" fill="#fff" stroke="#263238" stroke-width="1.5" stroke-dasharray="3 1.5"/><path d="M30 18H12M15 15l-3 3 3 3" fill="none" stroke="#263238" stroke-width="1.3"/>`,
+  '引き違い': `${IW(6, 34)}<line x1="6" y1="26" x2="22" y2="26" stroke="#1565c0" stroke-width="2"/><line x1="18" y1="29" x2="34" y2="29" stroke="#1565c0" stroke-width="2"/><rect x="6" y="24" width="28" height="7" fill="none" stroke="#263238" stroke-width="1"/>`,
+  'FIX': `${IW(6, 34)}<rect x="6" y="24" width="28" height="7" fill="none" stroke="#263238" stroke-width="1"/><line x1="6" y1="27.5" x2="34" y2="27.5" stroke="#1565c0" stroke-width="2.2"/>`,
+  '横すべり出し': `${IW(6, 34)}<rect x="6" y="24" width="28" height="7" fill="none" stroke="#263238" stroke-width="1"/><line x1="6" y1="27.5" x2="34" y2="27.5" stroke="#1565c0" stroke-width="2"/><path d="M20 22V8M17 11l3-4 3 4" fill="none" stroke="#263238" stroke-width="1.3"/>`,
+  '縦すべり出し': `${IW(6, 34)}<rect x="6" y="24" width="28" height="7" fill="none" stroke="#263238" stroke-width="1"/><line x1="6" y1="24" x2="30" y2="10" stroke="#1565c0" stroke-width="2"/><path d="M30 10A26 26 0 0 1 34 24" fill="none" stroke="#263238" stroke-width="1" stroke-dasharray="2 2"/>`,
+  '上げ下げ': `${IW(6, 34)}<rect x="6" y="24" width="28" height="7" fill="none" stroke="#263238" stroke-width="1"/><line x1="6" y1="27.5" x2="34" y2="27.5" stroke="#1565c0" stroke-width="2"/><path d="M20 6V20M17 9l3-3 3 3M17 17l3 3 3-3" fill="none" stroke="#263238" stroke-width="1.3"/>`,
+  '内倒し': `${IW(6, 34)}<rect x="6" y="24" width="28" height="7" fill="none" stroke="#263238" stroke-width="1"/><line x1="6" y1="27.5" x2="34" y2="27.5" stroke="#1565c0" stroke-width="2"/><path d="M8 31L20 39L32 31" fill="none" stroke="#263238" stroke-width="1" stroke-dasharray="2 2"/>`,
+  '玄関扉 片開き': `${IW(8, 32)}<rect x="6" y="23" width="28" height="9" fill="none" stroke="#263238" stroke-width="1.2"/><line x1="8" y1="27" x2="8" y2="5" stroke="#263238" stroke-width="2.6"/><path d="M8 5A22 22 0 0 1 30 27" fill="none" stroke="#263238" stroke-width="1" stroke-dasharray="2 2"/><text x="22" y="17" font-size="9" text-anchor="middle" fill="#455a64">玄</text>`,
+  '玄関扉 片引き': `${IW(8, 32)}<rect x="6" y="23" width="28" height="9" fill="none" stroke="#263238" stroke-width="1.2"/><rect x="8" y="18" width="26" height="4" fill="#fff" stroke="#263238" stroke-width="1.8"/><text x="20" y="13" font-size="9" text-anchor="middle" fill="#455a64">玄</text>`,
+  '玄関扉 親子': `${IW(5, 35)}<rect x="3" y="23" width="34" height="9" fill="none" stroke="#263238" stroke-width="1.2"/><line x1="5" y1="27" x2="5" y2="7" stroke="#263238" stroke-width="2.6"/><line x1="35" y1="27" x2="35" y2="19" stroke="#263238" stroke-width="2.2"/><path d="M5 7A20 20 0 0 1 25 27M35 19A8 8 0 0 0 27 27" fill="none" stroke="#263238" stroke-width="1" stroke-dasharray="2 2"/>`,
+  '開口': `${IW(8, 32)}<line x1="8" y1="24" x2="32" y2="24" stroke="#263238" stroke-width="1" stroke-dasharray="2 2"/><line x1="8" y1="31" x2="32" y2="31" stroke="#263238" stroke-width="1" stroke-dasharray="2 2"/>`,
+  outlet: `<rect x="1" y="30" width="38" height="6" fill="#90a4ae"/><circle cx="20" cy="18" r="9" fill="#fff" stroke="#263238" stroke-width="1.8"/><line x1="16" y1="14" x2="16" y2="22" stroke="#263238" stroke-width="1.8"/><line x1="24" y1="14" x2="24" y2="22" stroke="#263238" stroke-width="1.8"/><line x1="20" y1="27" x2="20" y2="30" stroke="#263238" stroke-width="1.5"/>`,
+  switch: `<rect x="1" y="30" width="38" height="6" fill="#90a4ae"/><circle cx="20" cy="19" r="6" fill="#263238"/><line x1="20" y1="25" x2="20" y2="30" stroke="#263238" stroke-width="1.5"/>`,
+  tv: `<rect x="1" y="30" width="38" height="6" fill="#90a4ae"/><circle cx="20" cy="17" r="10" fill="#fff" stroke="#263238" stroke-width="1.8"/><text x="20" y="20.5" font-size="9" font-weight="bold" text-anchor="middle" fill="#263238">TV</text>`,
+  ac: `<rect x="1" y="32" width="38" height="5" fill="#90a4ae"/><rect x="4" y="20" width="32" height="11" rx="2" fill="#fff" stroke="#263238" stroke-width="1.8"/><text x="20" y="28.5" font-size="8" font-weight="bold" text-anchor="middle" fill="#263238">AC</text><path d="M8 15q3-4 6 0t6 0t6 0t6 0" fill="none" stroke="#1565c0" stroke-width="1.4"/>`,
+  sleeve: `<rect x="1" y="30" width="38" height="6" fill="#90a4ae"/><circle cx="20" cy="18" r="9" fill="#fff" stroke="#263238" stroke-width="1.8"/><circle cx="20" cy="18" r="4.5" fill="none" stroke="#263238" stroke-width="1.4"/>`,
+  water: `<rect x="1" y="30" width="38" height="6" fill="#90a4ae"/><path d="M20 6C14 15 12 18 12 21a8 8 0 0 0 16 0c0-3-2-6-8-15Z" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.8"/>`,
+  panel: `<rect x="1" y="32" width="38" height="5" fill="#90a4ae"/><rect x="8" y="12" width="24" height="19" fill="#fff" stroke="#263238" stroke-width="1.8"/><rect x="8" y="12" width="12" height="19" fill="#263238"/>`,
+  light: `<circle cx="20" cy="20" r="11" fill="#fffde7" stroke="#263238" stroke-width="1.8"/><line x1="12" y1="12" x2="28" y2="28" stroke="#263238" stroke-width="1.4"/><line x1="28" y1="12" x2="12" y2="28" stroke="#263238" stroke-width="1.4"/>`,
+  fan: `<circle cx="20" cy="20" r="12" fill="#fff" stroke="#263238" stroke-width="1.8"/><path d="M20 20C17 13 23 11 20 20C27 18 28 24 20 20C17 27 12 23 20 20" fill="#90a4ae" stroke="#263238" stroke-width="1"/>`,
+  hatch: `<rect x="8" y="8" width="24" height="24" fill="#fff" stroke="#263238" stroke-width="1.8"/><line x1="8" y1="8" x2="32" y2="32" stroke="#263238" stroke-width="1" stroke-dasharray="2 2"/><line x1="32" y1="8" x2="8" y2="32" stroke="#263238" stroke-width="1" stroke-dasharray="2 2"/>`,
+  col: `<rect x="1" y="28" width="38" height="8" fill="#90a4ae"/><rect x="13" y="16" width="14" height="12" fill="#90a4ae" stroke="#263238" stroke-width="1.6"/>`,
+  sode: `<rect x="1" y="28" width="38" height="8" fill="#90a4ae"/><rect x="17" y="6" width="6" height="22" fill="#90a4ae" stroke="#263238" stroke-width="1.6"/>`,
+  post: `<rect x="1" y="34" width="38" height="5" fill="#cfd8dc"/><rect x="13" y="11" width="14" height="14" fill="#90a4ae" stroke="#263238" stroke-width="1.8"/><line x1="13" y1="25" x2="27" y2="11" stroke="#263238" stroke-width="1"/>`,
+  beam: `<rect x="4" y="4" width="32" height="32" fill="none" stroke="#b0bec5" stroke-width="1.4"/><line x1="4" y1="15" x2="36" y2="15" stroke="#263238" stroke-width="1.6" stroke-dasharray="4 2"/><line x1="4" y1="25" x2="36" y2="25" stroke="#263238" stroke-width="1.6" stroke-dasharray="4 2"/>`,
+};
+const icoSVG = k => `<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg">${ICO[k] || ''}</svg>`;
+const PALS = [                            // 分け方 → [{k（ICO の名前）, n（下の字）, t（置き方）, v（中身）}]
+  {c: 'room', n: '部屋', items: [['rect', '四角'], ['L', 'L型'], ['trap', '台形'], ['walk', '指で描く'], ['st_straight', '直階段'], ['st_L', 'かね折れ階段'], ['st_U', '折り返し階段']].map(([k, n]) => ({k, n, t: k.startsWith('st_') ? 'stair' : 'room', v: k.replace('st_', '')}))},
+  {c: 'door', n: '扉', items: DOORS.map(k => ({k, n: SHORT[k] || k, t: 'op', v: 'door'}))},
+  {c: 'window', n: '窓', items: WINDOWS.map(k => ({k, n: SHORT[k] || k, t: 'op', v: 'window'}))},
+  {c: 'open', n: '開口', items: [{k: '開口', n: '開口', t: 'op', v: 'open'}]},
+  {c: 'eq', n: '設備', items: Object.keys(EQK).map(k => ({k, n: EQK[k].n.replace('・LAN・電話', ''), t: 'eq', v: k}))},
+  {c: 'part', n: '柱など', items: Object.keys(PK).map(k => ({k, n: PK[k], t: 'part', v: k}))},
+];
+let palCat = null, palDrag = null;
+const PAL_HINT = {room: '空いた所へ引っぱると、新しい部屋（大きさはつまみか数字で）。', door: '壁の上へ引っぱって置く。', window: '壁の上へ引っぱって置く。', open: '壁の上へ引っぱって置く。',
+  eq: '壁の物は壁へ、照明・換気扇・点検口は部屋の中へ。', part: '柱型・袖壁は壁へ、独立柱・梁型は部屋の中へ。'};
+function palRender() {
+  $('#pal_c').innerHTML = PALS.map(g => `<button data-pc="${g.c}" class="${palCat === g.c ? 'on' : ''}">${g.n}</button>`).join('');
+  const g = PALS.find(x => x.c === palCat), pi = $('#pal_i');
+  pi.hidden = !g;
+  pi.innerHTML = g ? `<div class="ph">${PAL_HINT[g.c]}</div>` + g.items.map((it, i) => `<div class="pi" data-pi="${i}">${icoSVG(it.k)}<span>${esc(it.n)}</span></div>`).join('') : '';
+}
+$('#pal_c').addEventListener('click', e => { const b = e.target.closest('[data-pc]'); if (!b) return; palCat = palCat === b.dataset.pc ? null : b.dataset.pc; palRender(); });
+function palWall(w) {                     // 置いた所にいちばん近い壁（この階）：{p, side, s}
+  let best = null; const tol = 44 / V.s;
+  for (const p of PL) for (const side of wallIds(p.r)) {
+    const g = geo(p, side), [sv, nv] = local(g, w);
+    if (sv < -tol || sv > g.L + tol) continue;
+    const dd = nv > 0 ? nv : nv < -T() ? -T() - nv : 0;
+    if (dd <= tol && (!best || dd < best.dd)) best = {p, side, s: Math.max(0, Math.min(g.L, sv)), dd};
+  }
+  return best;
+}
+function palWhere(it, w) {                // 置ける所と、その説明：{ok, txt, ...}
+  if (it.t === 'room' || it.t === 'stair') return {ok: true, txt: 'ここに新しい部屋'};
+  const wallKind = it.t === 'op' || (it.t === 'eq' && !isCeil({kind: it.v})) || (it.t === 'part' && (it.v === 'col' || it.v === 'sode'));
+  if (wallKind) { const h = palWall(w); return h ? {ok: true, txt: `${h.p.r.name || '部屋'}・${wnameS(h.p.r, h.side)}の壁`, h} : {ok: false, txt: '壁の上へ'}; }
+  const p = PL.find(q => inPoly(w, innW(q)));
+  return p ? {ok: true, txt: `${p.r.name || '部屋'}の中`, p} : {ok: false, txt: '部屋の中へ'};
+}
+function palDrop(it, w) {                 // 図の w に置く
+  const at = palWhere(it, w);
+  if (!at.ok) { toast(`${it.n}は、${at.txt}引っぱってください`); return; }
+  if (it.t === 'room' || it.t === 'stair') {
+    const last = D.rooms.filter(x => x.floor === floor).slice(-1)[0] || {};
+    const nr = {id: uid(), floor, dim: D.settings.dim === 'shin' ? 'shin' : 'in', name: it.t === 'stair' ? '階段' : '', top: last.top || '北', x: null, y: null, ceiling: null, openings: []};
+    if (it.v === 'L') Object.assign(nr, {shape: 'L', corner: 'tr'});
+    if (it.v === 'trap') Object.assign(nr, {shape: 'trap', slant: 'r', lng: 'pre'});
+    if (it.t === 'stair') nr.stair = {type: it.v, turn: 'landing', start: 'bl', dir: 'v'};
+    const S = phShape(nr); nr.pos = {x: Math.round((w[0] - S.W / 2) / 10) * 10, y: Math.round((w[1] - S.H / 2) / 10) * 10};
+    change(() => D.rooms.push(nr)); sel = {t: 'room', id: nr.id};
+    if (it.v === 'walk') { sketch = {rid: nr.id}; refresh(); toast('図の上を、部屋の角から指でぐるっと1周なぞってください'); return; }
+    refresh(); toast(`${it.n}の部屋を置きました。大きさは、オレンジの丸を引っぱるか、数字を入れてください`); return;
+  }
+  if (it.t === 'op') {
+    const {p, side, s: sv} = at.h, d = newOp(it.v, side); if (it.v !== 'open') d.type = it.k;
+    approxPos(p.r, side, sv, d); sel = {t: 'op', rid: p.r.id, draft: d, isNew: true};
+  } else if (it.t === 'eq') {
+    const d = newEq(it.v);
+    if (at.h) { d.side = at.h.side; eqApprox(at.h.p.r, at.h.side, at.h.s, d); sel = {t: 'eq', rid: at.h.p.r.id, draft: d, isNew: true}; }
+    else { const off = eqOff(at.p.r, d); d.cx = r10(w[0] - at.p.ox + off); d.cy = r10(w[1] - at.p.oy + off); d.approx = true; sel = {t: 'eq', rid: at.p.r.id, draft: d, isNew: true}; }
+  } else if (it.t === 'part') {
+    if (at.h) { const d = newPart(it.v, at.h.side); partApprox(at.h.p.r, at.h.side, at.h.s, d); sel = {t: 'part', rid: at.h.p.r.id, draft: d, isNew: true}; }
+    else { const d = newPart(it.v); partTap(at.p.r, d, w[0] - at.p.ox, w[1] - at.p.oy); sel = {t: 'part', rid: at.p.r.id, draft: d, isNew: true}; }
+  }
+  refresh(); toast(`${it.n}を置きました（場所はだいたい）。数字を入れて「決める」`);
+}
+function palOverPlan(e) { const rc = svg.getBoundingClientRect(), pc = $('#pal_c').getBoundingClientRect(); return e.clientX >= rc.left && e.clientX <= rc.right && e.clientY >= rc.top && e.clientY <= rc.bottom && !(e.clientX <= pc.right && e.clientY >= pc.top && e.clientY <= pc.bottom); }   // アイコンの欄は、引っぱっている間は薄いので、その下の図にも置ける
+function palW(e) { const [x, y] = rel(e); return [x / V.s + V.x, y / V.s + V.y]; }
+$('#pal_i').addEventListener('pointerdown', e => {
+  const b = e.target.closest('[data-pi]'); if (!b || !D) return;
+  const g = PALS.find(x => x.c === palCat); if (!g) return;
+  e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (er) {}
+  palDrag = {it: g.items[+b.dataset.pi], pid: e.pointerId, x: e.clientX, y: e.clientY, moved: false};
+});
+$('#pal_i').addEventListener('pointermove', e => {
+  const d = palDrag; if (!d || d.pid !== e.pointerId) return;
+  if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return;
+  const gh = $('#palg');
+  if (!d.moved) { d.moved = true; gh.innerHTML = icoSVG(d.it.k) + '<span></span>'; gh.hidden = false; $('#pal_i').style.opacity = .2; }   // 引っぱっている間は、アイコンの欄を薄く（図が見えるように）
+  gh.style.left = e.clientX + 'px'; gh.style.top = (e.clientY - 34) + 'px';
+  const over = palOverPlan(e), at = over && palWhere(d.it, palW(e));
+  gh.querySelector('span').textContent = !over ? d.it.n : at.ok ? at.txt : at.txt + '置いてください';
+  gh.querySelector('svg').style.borderColor = over && at.ok ? '#2e7d32' : '#ef6c00';
+});
+function palUp(e) {
+  const d = palDrag; if (!d || d.pid !== e.pointerId) return;
+  palDrag = null; $('#palg').hidden = true; $('#pal_i').style.opacity = '';
+  if (!d.moved) { toast(`${d.it.n}：図の上へ引っぱって置いてください`); return; }
+  if (e.type === 'pointercancel' || !palOverPlan(e)) return;
+  palDrop(d.it, palW(e));
+}
+$('#pal_i').addEventListener('pointerup', palUp);
+$('#pal_i').addEventListener('pointercancel', palUp);
+palRender();
 
 // ---------- 写真にペンで寸法を書き込む（2026-12-08 信明さん。決定事項 9.「iPad上でペンで寸法を書き込むと、数字を読み取って入力欄に入れる」） ----------
 // 写真の上にペン（Apple Pencil）で、測った所にそって線を引く → 右の欄にペンで数字を書く（iPad の「スクリブル」が字にする）
