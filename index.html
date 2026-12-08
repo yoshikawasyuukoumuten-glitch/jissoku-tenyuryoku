@@ -32,6 +32,9 @@ button:disabled{opacity:.35}
 #floors{position:absolute;left:10px;top:10px;display:flex;gap:6px;z-index:2}
 #floors button{min-height:44px;font-size:16px;padding:6px 14px;background:#f5f5f5}
 #floors button.on{background:#fff3e0;border:2px solid var(--sel);font-weight:bold}
+#floors select{font:inherit;font-size:16px;min-height:44px;border-radius:10px;border:1px solid #90a4ae;padding:4px 8px;background:#fff;color:#222}
+#floors select.on{background:#fff3e0;border:2px solid var(--sel);font-weight:bold}
+#main.fold #rcol{display:none}
 #rcol{width:400px;display:flex;flex-direction:column;background:#fff;border-left:1px solid #b0bec5;min-height:0}
 #vbar{display:none;padding:8px 12px 6px;border-bottom:2px solid #90caf9;background:#e3f2fd}
 #vbar textarea{width:100%;font:inherit;font-size:17px;padding:6px 8px;border:2px solid #64b5f6;border-radius:8px;resize:none;-webkit-user-select:text;user-select:text}
@@ -80,16 +83,12 @@ button:disabled{opacity:.35}
 .dl button.f::before{content:"📁 "} .dl button.j::before{content:"📄 "}
 #toast{z-index:20;position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#263238;color:#fff;padding:10px 18px;border-radius:10px;font-size:15px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%;text-align:center}
 /* 部品のアイコン（2026-12-08）：図の左に分け方のボタン、触ると右にアイコン。図へ引っぱって置く */
-#pal{position:absolute;left:8px;top:58px;bottom:8px;z-index:2;display:flex;gap:6px;align-items:flex-start;pointer-events:none}
-#pal_c{display:flex;flex-direction:column;gap:5px;pointer-events:auto;max-height:100%;overflow-y:auto}
-#pal_c button{width:62px;min-height:44px;padding:3px 2px;font-size:13px;font-weight:bold;line-height:1.15;background:#fff}
-#pal_c button.on{background:#ef6c00;color:#fff;border-color:#ef6c00}
-#pal_c button.hd{min-height:34px;font-size:12px;font-weight:normal;background:#eceff1}
-#pal_i{pointer-events:auto;background:rgba(255,255,255,.97);border:1.5px solid #b0bec5;border-radius:10px;padding:6px;display:grid;grid-template-columns:repeat(2,78px);gap:6px;max-height:100%;overflow-y:auto;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+#pal{position:absolute;left:8px;right:8px;top:62px;z-index:2;pointer-events:none}
+#pal_i{pointer-events:auto;display:flex;flex-wrap:wrap;gap:6px;align-items:stretch;max-height:60vh;overflow-y:auto;width:max-content;max-width:100%;background:rgba(255,255,255,.97);border:1.5px solid #b0bec5;border-radius:10px;padding:6px;box-shadow:0 2px 8px rgba(0,0,0,.15)}
 #pal_i[hidden]{display:none}
-#pal_i .pi{display:flex;flex-direction:column;align-items:center;gap:1px;padding:4px 2px;border:1.5px solid #cfd8dc;border-radius:8px;background:#fff;font-size:12px;line-height:1.15;text-align:center;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+#pal_i .pi{flex:none;width:72px;display:flex;flex-direction:column;align-items:center;gap:1px;padding:4px 2px;border:1.5px solid #cfd8dc;border-radius:8px;background:#fff;font-size:12px;line-height:1.15;text-align:center;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
 #pal_i .pi svg{width:44px;height:44px;pointer-events:none}
-#pal_i .ph{grid-column:1 / -1;font-size:12px;color:#607d8b;line-height:1.3}
+#pal_i .ph{flex:none;width:96px;font-size:12px;color:#607d8b;line-height:1.35;align-self:center}
 #palg{position:fixed;z-index:30;pointer-events:none;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center}
 #palg[hidden]{display:none}
 #palg svg{width:52px;height:52px;background:rgba(255,255,255,.9);border:2px solid #ef6c00;border-radius:10px}
@@ -141,7 +140,7 @@ button:disabled{opacity:.35}
 <div id="main">
   <div id="plan">
     <div id="floors"></div>
-    <div id="pal"><div id="pal_c"></div><div id="pal_i" hidden></div></div>
+    <div id="pal"><div id="pal_i" hidden></div></div>
     <svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg>
     <div id="start"></div>
   </div>
@@ -174,7 +173,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/08-2';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/08-3';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -1665,16 +1664,14 @@ const PALS = [                            // 分け方 → [{k（ICO の名前�
   {c: 'eq', n: '設備', items: Object.keys(EQK).map(k => ({k, n: EQK[k].n.replace('・LAN・電話', ''), t: 'eq', v: k}))},
   {c: 'part', n: '柱など', items: Object.keys(PK).map(k => ({k, n: PK[k], t: 'part', v: k}))},
 ];
-let palCat = null, palDrag = null;
+let palCat = null, palDrag = null, fold = false;   // fold：右の欄をしまっている（図を広く）。図の物を触る・部品を置くと、また出る
 const PAL_HINT = {room: '空いた所へ引っぱると、新しい部屋（大きさはつまみか数字で）。', door: '壁の上へ引っぱって置く。', window: '壁の上へ引っぱって置く。', open: '壁の上へ引っぱって置く。',
   eq: '壁の物は壁へ、照明・換気扇・点検口は部屋の中へ。', part: '柱型・袖壁は壁へ、独立柱・梁型は部屋の中へ。'};
 function palRender() {
-  $('#pal_c').innerHTML = PALS.map(g => `<button data-pc="${g.c}" class="${palCat === g.c ? 'on' : ''}">${g.n}</button>`).join('');
   const g = PALS.find(x => x.c === palCat), pi = $('#pal_i');
   pi.hidden = !g;
   pi.innerHTML = g ? `<div class="ph">${PAL_HINT[g.c]}</div>` + g.items.map((it, i) => `<div class="pi" data-pi="${i}">${icoSVG(it.k)}<span>${esc(it.n)}</span></div>`).join('') : '';
 }
-$('#pal_c').addEventListener('click', e => { const b = e.target.closest('[data-pc]'); if (!b) return; palCat = palCat === b.dataset.pc ? null : b.dataset.pc; palRender(); });
 function palWall(w) {                     // 置いた所にいちばん近い壁（この階）：{p, side, s}
   let best = null; const tol = 44 / V.s;
   for (const p of PL) for (const side of wallIds(p.r)) {
@@ -1704,7 +1701,7 @@ function palDrop(it, w) {                 // 図の w に置く
     const S = phShape(nr); nr.pos = {x: Math.round((w[0] - S.W / 2) / 10) * 10, y: Math.round((w[1] - S.H / 2) / 10) * 10};
     change(() => D.rooms.push(nr)); sel = {t: 'room', id: nr.id};
     if (it.v === 'walk') { sketch = {rid: nr.id}; refresh(); toast('図の上を、部屋の角から指でぐるっと1周なぞってください'); return; }
-    refresh(); toast(`${it.n}の部屋を置きました。大きさは、オレンジの丸を引っぱるか、数字を入れてください`); return;
+    if (fold) setFold(false); refresh(); toast(`${it.n}の部屋を置きました。大きさは、オレンジの丸を引っぱるか、数字を入れてください`); return;
   }
   if (it.t === 'op') {
     const {p, side, s: sv} = at.h, d = newOp(it.v, side); if (it.v !== 'open') d.type = it.k;
@@ -1717,9 +1714,10 @@ function palDrop(it, w) {                 // 図の w に置く
     if (at.h) { const d = newPart(it.v, at.h.side); partApprox(at.h.p.r, at.h.side, at.h.s, d); sel = {t: 'part', rid: at.h.p.r.id, draft: d, isNew: true}; }
     else { const d = newPart(it.v); partTap(at.p.r, d, w[0] - at.p.ox, w[1] - at.p.oy); sel = {t: 'part', rid: at.p.r.id, draft: d, isNew: true}; }
   }
+  if (fold) setFold(false);
   refresh(); toast(`${it.n}を置きました（場所はだいたい）。数字を入れて「決める」`);
 }
-function palOverPlan(e) { const rc = svg.getBoundingClientRect(), pc = $('#pal_c').getBoundingClientRect(); return e.clientX >= rc.left && e.clientX <= rc.right && e.clientY >= rc.top && e.clientY <= rc.bottom && !(e.clientX <= pc.right && e.clientY >= pc.top && e.clientY <= pc.bottom); }   // アイコンの欄は、引っぱっている間は薄いので、その下の図にも置ける
+function palOverPlan(e) { const rc = svg.getBoundingClientRect(), pc = $('#floors').getBoundingClientRect(); return e.clientX >= rc.left && e.clientX <= rc.right && e.clientY >= rc.top && e.clientY <= rc.bottom && !(e.clientX <= pc.right && e.clientY >= pc.top && e.clientY <= pc.bottom); }   // アイコンの欄は、引っぱっている間は薄いので、その下の図にも置ける
 function palW(e) { const [x, y] = rel(e); return [x / V.s + V.x, y / V.s + V.y]; }
 $('#pal_i').addEventListener('pointerdown', e => {
   const b = e.target.closest('[data-pi]'); if (!b || !D) return;
@@ -2003,8 +2001,11 @@ function tx(p, s, px, c = '#111', rot = 0, ex = '') {
 function draw() {
   const fl = $('#floors');
   if (!D) { svg.innerHTML = ''; fl.innerHTML = ''; return; }
-  fl.innerHTML = [1, 2, 3].map(f => { const n = D.rooms.filter(r => r.floor === f).length; return `<button data-f="${f}" class="${f === floor ? 'on' : ''}">${f}階${n ? `（${n}）` : ''}</button>`; }).join('')
-    + (floor > 1 ? `<button data-lower="1" class="${showLower() ? 'on' : ''}" style="font-size:14px">${floor - 1}階を薄く${showLower() ? '　表示中' : ''}</button>` : '');
+  // 図の上の1行（2026-12-08 信明さん「画面を広く使いたい。ドロップダウンとかでツールをまとめて」）：階・部品はドロップダウン、右の欄はしまえる
+  fl.innerHTML = `<select id="fl_sel">${[1, 2, 3].map(f => { const n = D.rooms.filter(r => r.floor === f).length; return `<option value="${f}" ${f === floor ? 'selected' : ''}>${f}階${n ? `（${n}部屋）` : ''}</option>`; }).join('')}</select>`
+    + (floor > 1 ? `<button data-lower="1" class="${showLower() ? 'on' : ''}" style="font-size:14px">${floor - 1}階を薄く</button>` : '')
+    + `<select id="pal_sel" class="${palCat ? 'on' : ''}"><option value="">${palCat ? '部品をしまう' : '部品 ▾'}</option>${PALS.map(g => `<option value="${g.c}" ${palCat === g.c ? 'selected' : ''}>${g.n}</option>`).join('')}</select>`
+    + `<button data-side="1" style="font-size:14px">${fold ? '◀ 欄を出す' : '欄をしまう ▶'}</button>`;
   out = []; PL = placed(floor); JN = joinsOf(PL);
   if (!PL.length) out.push(`<text x="50%" y="50%" text-anchor="middle" font-size="18" fill="#90a4ae">${floor}階には、まだ部屋がありません。右の「部屋を足す」から</text>`);
   const t = T(), segs = [];
@@ -2507,11 +2508,16 @@ svg.addEventListener('wheel', e => {
 $('#floors').addEventListener('click', e => {
   const lb = e.target.closest('[data-lower]');
   if (lb) { localStorage.setItem(LOWK, showLower() ? '0' : '1'); draw(); return; }
-  const b = e.target.closest('[data-f]'); if (!b) return;
-  floor = +b.dataset.f;
+  if (e.target.closest('[data-side]')) setFold(!fold);
+});
+$('#floors').addEventListener('change', e => {
+  if (e.target.id === 'pal_sel') { palCat = e.target.value || null; palRender(); draw(); return; }
+  if (e.target.id !== 'fl_sel') return;
+  floor = +e.target.value;
   if (sel && sel.t !== 'site') { const id = sel.rid || sel.id; if (!room(id) || room(id).floor !== floor) sel = null; }
   fit(); refresh();
 });
+function setFold(f) { fold = f; $('#main').classList.toggle('fold', f); draw(); if (f) toast('右の欄をしまいました。図の物を触ると、また出ます'); }
 
 // ---------- 図を触ったとき ----------
 function hit(w, wallOnly, prefer) {     // prefer：くっついた壁を触った時、先にこの部屋の壁として見る
@@ -2631,6 +2637,7 @@ function onTap(wx, wy) {
   else if (h.k === 'part') sel = {t: 'part', rid: h.p.r.id, draft: clone(h.q), isNew: false};
   else if (h.k === 'wall') sel = {t: 'wall', rid: h.p.r.id, side: h.side, s: h.s};
   else sel = {t: 'room', id: h.p.r.id, tap: shapeOf(h.p.r) ? [wx - h.p.ox, wy - h.p.oy] : null};   // 触った所に、独立柱・梁型を足せる
+  if (fold && sel) { fold = false; $('#main').classList.remove('fold'); }   // 欄をしまっていても、物を触ったら出す
   refresh();
 }
 
