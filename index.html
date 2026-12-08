@@ -59,6 +59,10 @@ button:disabled{opacity:.35}
 .seg.miss button{border-color:var(--miss)}
 .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .voice textarea{width:100%;font-size:18px;padding:8px;border:2px solid #90caf9;border-radius:8px;box-sizing:border-box}
+.phrow{display:flex;gap:6px;overflow-x:auto;margin-top:6px;padding-bottom:2px}
+.phrow button{flex:none;padding:2px;min-height:0;display:flex;flex-direction:column;align-items:center;font-size:12px}
+.phrow span{max-width:88px;line-height:1.2;white-space:normal}
+.phrow img{width:84px;height:63px;object-fit:cover;border-radius:6px;background:#eceff1}
 .phs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
 .phs button{display:flex;flex-direction:column;align-items:stretch;padding:4px;min-height:0;font-size:14px;text-align:left}
 .phs img{width:100%;height:110px;object-fit:cover;border-radius:6px;background:#eceff1}
@@ -173,7 +177,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/08-3';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/08-4';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -1589,6 +1593,11 @@ function drawPhotos(p) {
     out.push(`<circle cx="${x}" cy="${y}" r="10" fill="#fff" stroke="${c}" stroke-width="1.8"/><text x="${x}" y="${y}" font-size="11" fill="${c}" text-anchor="middle" dominant-baseline="central" font-weight="bold">${nums[ph.id]}</text>`);
   }
 }
+function photoTopHTML(r, side) {         // 部屋・壁の欄の上の方：写真を撮る・選ぶボタンと、入れた写真の小さい列（2026-12-08 信明さん「スクロールするのが億劫」）
+  const nums = photoNums(), ps = (r.photos || []).filter(ph => !side || ph.side === side);
+  return `<div class="btns" style="margin-top:4px"><button data-a="ph.add" ${side ? `data-v="${side}"` : ''} style="font-size:15px;min-height:42px">📷 ${side ? 'この壁の' : ''}写真を撮る・選ぶ</button></div>`
+    + (ps.length ? `<div class="phrow">${ps.map(ph => `<button data-a="ph" data-v="${ph.id}"><img data-ph="${ph.id}" alt=""><span>写真 ${nums[ph.id]}${!side && ph.side && wallIds(r).includes(ph.side) ? '・' + wnameS(r, ph.side) : ''}${(ph.marks || []).length ? '・✏️' : ''}</span></button>`).join('')}</div>` : '');
+}
 function photoListHTML(r) {
   const nums = photoNums(), ps = r.photos || [];
   return `<h3>写真</h3>
@@ -2819,6 +2828,7 @@ function roomHTML(r) {
     <h2>部屋　${esc(r.name || '')}</h2>
     <div class="btns" style="margin:4px 0 6px"><button data-a="r.copy">この部屋をコピーする</button><button class="dan" data-a="r.del">この部屋を消す</button></div><!-- 上の方に（2026-12-04 信明さん） -->
     <div class="hint" style="margin-bottom:8px">コピーは、大きさ・向き・天井高・扉・窓・開口まで同じ部屋を、横に足します。名前は番号つき（洋室 → 洋室2）。指で動かしてくっつけます。</div>
+    ${photoTopHTML(r)}<!-- 写真も、スクロールしなくても押せる上の方に（2026-12-08 信明さん） -->
     ${partSketchBtn(r)}<!-- 手書きのボタンは、スクロールしなくても押せる上の方に（2026-12-07 信明さん） -->
     ${sel && sel.tap ? `<div class="tapbox"><div class="hint">図の触った所（オレンジの丸）に足す</div><div class="btns" style="margin-top:4px"><button class="pri" data-a="tp.add" data-v="post">＋ 独立柱</button><button class="pri" data-a="tp.add" data-v="beam">＋ 梁型</button><button class="pri" data-a="tc.add">＋ 下がり天井</button></div></div>` : ''}
     ${shapeHTML(r)}<!-- 部屋の形は、いちばん上（2026-12-04 信明さん） -->
@@ -3176,13 +3186,12 @@ function wallHTML() {
   return `<button data-a="room" data-v="${r.id}" style="font-size:15px;min-height:40px">← 部屋に戻る</button>
     <h2>${esc(r.name || '部屋')}　${wnameS(r, sel.side)}の壁</h2>
     <div class="hint">壁の長さ ${wlenE(r, sel.side) ? fmt(wlenE(r, sel.side)) + (isShin(r) ? '（芯々）' : '') : '—'}。触った所は、部屋の中から見て${L && s > L / 2 ? `右の${isShin(r) ? '通り芯' : '角'}から約 ${fmt(r10(L - s + edgeOff(r, sel.side)[1]))}` : `左の${isShin(r) ? '通り芯' : '角'}から約 ${fmt(r10(s + edgeOff(r, sel.side)[0]))}`}。</div>
+    ${photoTopHTML(r, sel.side)}
     <div class="btns"><button class="pri" data-a="w.add" data-v="door">扉を足す</button><button class="pri" data-a="w.add" data-v="window">窓を足す</button><button class="pri" data-a="w.add" data-v="open">開口を足す</button></div>
     <div class="hint" style="margin-top:8px">設備を足す</div>
     <div class="btns" style="margin-top:2px">${Object.entries(EQK).filter(([k, v]) => v.p === 'wall').map(([k, v]) => `<button data-a="w.eq" data-v="${k}" style="font-size:15px;min-height:42px;padding:6px 10px">${v.n}</button>`).join('')}</div>
     <div class="hint" style="margin-top:8px">天井の高さ違いを足す</div>
     <div class="btns" style="margin-top:2px"><button data-a="w.ceil" data-v="band" style="font-size:15px;min-height:42px;padding:6px 10px">下がり天井（この壁ぞい）</button><button data-a="w.ceil" data-v="slope" style="font-size:15px;min-height:42px;padding:6px 10px">勾配天井（この壁が低い）</button></div>
-    <div class="hint" style="margin-top:8px">写真</div>
-    <div class="btns" style="margin-top:2px"><button data-a="ph.add" data-v="${sel.side}" style="font-size:15px;min-height:42px;padding:6px 10px">📷 この壁の写真を撮る・選ぶ</button></div>
     <div class="hint" style="margin-top:8px">柱型・袖壁を足す</div>
     <div class="btns" style="margin-top:2px"><button data-a="w.part" data-v="col" style="font-size:15px;min-height:42px;padding:6px 10px">柱型</button><button data-a="w.part" data-v="sode" style="font-size:15px;min-height:42px;padding:6px 10px">袖壁</button></div>
     <div class="hint" style="margin-top:12px">寄り寸法は、触った所からだいたいの数字を入れます。測った数字に直してください。</div>`;
