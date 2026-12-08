@@ -79,6 +79,26 @@ button:disabled{opacity:.35}
 .dl .path{font-size:15px;color:#455a64;margin:6px 0}
 .dl button.f::before{content:"📁 "} .dl button.j::before{content:"📄 "}
 #toast{z-index:20;position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#263238;color:#fff;padding:10px 18px;border-radius:10px;font-size:15px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%;text-align:center}
+/* 写真にペンで寸法を書き込む画面（2026-12-08） */
+#phx{position:fixed;inset:0;z-index:15;background:#263238;display:flex;flex-direction:column}
+#phx[hidden]{display:none}
+#phx_top{display:flex;gap:8px;align-items:center;padding:6px 10px;color:#fff;font-size:17px;font-weight:bold}
+#phx_top .sp{flex:1}
+#phx_body{flex:1;display:flex;min-height:0}
+#phx_area{flex:1;position:relative;min-width:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#phx_box{position:relative;flex:none}
+#phx_img{display:block;width:100%;height:100%}
+#phx_svg{position:absolute;left:0;top:0;width:100%;height:100%;touch-action:none}
+#phx_pan{width:360px;background:#fff;overflow-y:auto;padding:10px 12px}
+#phx_pan .grp{margin-top:8px;font-size:14px;color:#455a64;font-weight:bold}
+#phx_pan .tg{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+#phx_pan .tg button{font-size:15px;min-height:42px;padding:4px 10px}
+#phx_pan .tg button.on{background:#1565c0;color:#fff;border-color:#1565c0}
+#phx_v{font-size:36px;font-weight:bold;height:76px;width:100%;box-sizing:border-box;border:3px solid #1565c0;border-radius:10px;padding:4px 12px}
+.phwrap{position:relative;margin:0 auto}
+.phwrap img{width:100%;height:100%;display:block;object-fit:fill;border-radius:8px;background:#eceff1}
+.phwrap svg{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+@media (max-width:820px){#phx_body{flex-direction:column}#phx_pan{width:auto;max-height:46%}}
 /* 数字の欄のテンキー（2026-12-07） */
 #tk{display:none;border-top:2px solid #90a4ae;background:#eceff1;padding:6px 8px 8px}
 #tk .tkrow{display:flex;gap:6px;align-items:center;margin-bottom:6px}
@@ -129,11 +149,15 @@ button:disabled{opacity:.35}
 </div>
 <input type="file" id="file" accept=".json,application/json" hidden>
 <input type="file" id="phfile" accept="image/*" multiple hidden>
+<div id="phx" hidden>
+  <div id="phx_top"><span id="phx_t"></span><span class="sp"></span><button id="phx_undo">元に戻す</button><button id="phx_close" class="pri">閉じる</button></div>
+  <div id="phx_body"><div id="phx_area"><div id="phx_box"><img id="phx_img" alt=""><svg id="phx_svg" xmlns="http://www.w3.org/2000/svg"></svg></div></div><div id="phx_pan"></div></div>
+</div>
 <div id="toast"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/07-5';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/08-1';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -1561,12 +1585,241 @@ function photoHTML() {
   const {r, ph} = f, n = photoNums()[ph.id];
   return `<button data-a="room" data-v="${r.id}" style="font-size:15px;min-height:40px">← 部屋に戻る</button>
     <h2>写真 ${n}　<small style="font-size:15px;color:#607d8b">${esc(r.name || '')}</small></h2>
-    <div class="phbig"><img data-ph="${ph.id}" alt=""></div>
+    <div class="btns" style="margin-top:4px"><button data-a="ph.pen" class="pri" style="font-size:16px;min-height:46px">✏️ ペンで寸法を書き込む</button></div>
+    <div class="phwrap" style="width:min(100%, calc(52vh * ${(ph.w / ph.h || 1).toFixed(4)}));aspect-ratio:${ph.w || 4} / ${ph.h || 3}"><img data-ph="${ph.id}" alt="">${(ph.marks || []).length ? `<svg viewBox="0 0 ${ph.w} ${ph.h}" xmlns="http://www.w3.org/2000/svg">${marksSVG(ph, ph.w / 300, null)}</svg>` : ''}</div>
+    ${(ph.marks || []).length ? `<div class="hint">書き込み：${ph.marks.map(m => `${m.v != null ? fmt(m.v) : '?'}${m.lb ? '（' + esc(m.lb) + '）' : ''}`).join('・')}</div>` : ''}
     <div class="fld"><label>どの壁の写真か（図に番号が出ます）</label>${seg('ph.side', [...wallsSorted(r).map(s2 => [s2, wnameS(r, s2) + 'の壁']), ['', '部屋だけ（壁なし）']], ph.side && wallIds(r).includes(ph.side) ? ph.side : '')}</div>
     <div class="fld"><label>メモ（PDF の写真の下に出ます）</label><input class="txt" data-k="ph.memo" value="${esc(ph.memo || '')}" placeholder="例：エアコンの下に配管あり"></div>
     <div class="hint">${ph.fid ? `ドライブに保存してあります（実測 › ${esc(D.site)} › 写真 › ${esc(ph.file || '')}）。` : 'まだドライブに入っていません。「保存」で、写真もドライブに入ります。'}</div>
     <div class="btns"><button data-a="ph.done" class="pri">これでよい</button><button class="dan" data-a="ph.del">この写真を消す</button></div>`;
 }
+
+// ---------- 写真にペンで寸法を書き込む（2026-12-08 信明さん。決定事項 9.「iPad上でペンで寸法を書き込むと、数字を読み取って入力欄に入れる」） ----------
+// 写真の上にペン（Apple Pencil）で、測った所にそって線を引く → 右の欄にペンで数字を書く（iPad の「スクリブル」が字にする）
+// → 「どこに入れる？」で 窓の W などを選んで「入れる」。書き込みは写真ごとに photos[].marks = [{id, a:[x,y], b:[x,y]（写真の点）, v, to, lb}]
+//   to：{t:'op'|'eq'|'part', id, k} ／ {t:'room', k:'ceiling'} ／ {t:'wall', side}（壁の長さ・内法） ／ null（書くだけ）。lb は入れた先の名前（PDF 用）
+let phx = null;                           // {rid, id, cur（書いている線）, pen（ペンを使った）, drag}
+const phxNum = t => num(String(t ?? '').replace(/[oOＯｏ〇]/g, '0').replace(/[lIｌＩ|｜]/g, '1'));   // スクリブルの読み違い（O→0・l→1）も直す
+function marksSVG(ph, k, cur) {          // k：画面の 1px が写真の何点か
+  const all = (ph.marks || []).filter(m => !cur || m.id !== cur.id).concat(cur ? [cur] : []), out = [];
+  for (const m of all) {
+    const isCur = cur && m.id === cur.id, c = isCur ? '#1565c0' : '#ff6d00', [ax, ay] = m.a, [bx, by] = m.b;
+    const L = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / L, uy = (by - ay) / L, nx = -uy, ny = ux, t = 9 * k;
+    const ln = (x1, y1, x2, y2) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#fff" stroke-width="${6 * k}" stroke-linecap="round"/><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="${3 * k}" stroke-linecap="round"/>`;
+    out.push(ln(ax, ay, bx, by), ln(ax - nx * t, ay - ny * t, ax + nx * t, ay + ny * t), ln(bx - nx * t, by - ny * t, bx + nx * t, by + ny * t));
+    const tx = m.v != null && m.v !== '' ? fmt(m.v) : '?', sub = m.lb || '', fs = 20 * k, w = (tx.length * 0.62 + (sub ? sub.length * 0.62 + 0.6 : 0)) * fs + 10 * k;
+    let mx = (ax + bx) / 2 + (ny > 0 ? -nx : nx) * 20 * k, my = (ay + by) / 2 + (ny > 0 ? -ny : ny) * 20 * k;   // 線の上側に数字
+    out.push(`<rect x="${mx - w / 2}" y="${my - fs * 0.7}" width="${w}" height="${fs * 1.4}" rx="${4 * k}" fill="#fff" fill-opacity=".88" stroke="${c}" stroke-width="${1.5 * k}"/>`
+      + `<text x="${mx}" y="${my}" font-size="${fs}" fill="${c}" font-weight="bold" text-anchor="middle" dominant-baseline="central">${tx}${sub ? `<tspan font-size="${fs * 0.62}" font-weight="normal"> ${esc(sub)}</tspan>` : ''}</text>`);
+  }
+  return out.join('');
+}
+function phxTargets(r, side) {           // 入れる先の候補：[{g（まとまりの名前）, items:[{to, lb, n（ボタンの字）, cur（今の数字）}]}]
+  const res = [], walls = side ? [side] : wallsSorted(r), wn = sd => wnameS(r, sd) + 'の壁';
+  const basis = isShin(r) ? '（通り芯）' : '';
+  for (const sd of walls) {
+    const wl = shapeOf(r) && wallL(r, sd), L = wl ? wl.L : 0;
+    const ops = (r.openings || []).filter(o => o.side === sd), posOf = o => o.full ? 0 : o.center ? L / 2 : o.from === 'right' ? L - (o.dist || 0) - (o.w || 0) : (o.dist || 0);
+    const cnt = {}; ops.forEach(o => cnt[o.cat] = (cnt[o.cat] || 0) + 1);
+    const seen = {};
+    for (const o of ops.slice().sort((a, b) => posOf(a) - posOf(b))) {
+      seen[o.cat] = (seen[o.cat] || 0) + 1;
+      const nm = `${CAT[o.cat]} ${SHORT[o.type] || o.type || ''}${cnt[o.cat] > 1 ? `（左から${seen[o.cat]}つ目）` : ''}`.replace(/\s+$/, '');
+      const it = [];
+      if (!o.full) it.push({k: 'w', n: 'W（幅）', cur: o.w});
+      if (!o.hfull) it.push({k: 'h', n: 'H（高さ）', cur: o.h});
+      if ((needSill(o) && !o.sfull) || o.cat === 'open') it.push({k: 'sill', n: '床から下端', cur: o.sill});
+      if (!o.full && !o.center) it.push({k: 'dist', n: `${o.from === 'right' ? '右' : '左'}から${basis}`, cur: o.dist});
+      res.push({g: `${nm}${side ? '' : '　' + wn(sd)}`, items: it.map(x => ({to: {t: 'op', id: o.id, k: x.k}, lb: `${nm} ${x.n.replace(/（.*）/, '')}`, n: x.n, cur: x.cur}))});
+    }
+    for (const e of (r.eq || []).filter(e => !isCeil(e) && e.side === sd)) {
+      const nm = eqText(e), it = [{k: 'h', n: '高さ（床から真ん中）', cur: e.h}];
+      if (!e.center) it.push({k: 'dist', n: `${e.from === 'right' ? '右' : '左'}の壁の面から真ん中`, cur: e.dist});
+      if (e.kind === 'ac') it.push({k: 'w', n: '巾', cur: e.w});
+      res.push({g: `${nm}${side ? '' : '　' + wn(sd)}`, items: it.map(x => ({to: {t: 'eq', id: e.id, k: x.k}, lb: `${nm} ${x.n.replace(/（.*）/, '')}`, n: x.n, cur: x.cur}))});
+    }
+    for (const q of (r.parts || []).filter(q => isWallPart(q) && q.side === sd)) {
+      const nm = PK[q.kind], it = [];
+      if (q.kind === 'col') it.push({k: 'w', n: '幅', cur: q.w});
+      it.push({k: 'd', n: '出', cur: q.d});
+      if (q.kind === 'sode') it.push({k: 't', n: '厚さ', cur: q.t});
+      if (!q.pos || q.pos === 'dist') it.push({k: 'dist', n: `${q.from === 'right' ? '右' : '左'}から${basis}`, cur: q.dist});
+      res.push({g: `${nm}${side ? '' : '　' + wn(sd)}`, items: it.map(x => ({to: {t: 'part', id: q.id, k: x.k}, lb: `${nm} ${x.n}`, n: x.n, cur: x.cur}))});
+    }
+  }
+  const rm = [{to: {t: 'room', k: 'ceiling'}, lb: '天井高', n: '天井高', cur: r.ceiling}];
+  for (const sd of side ? [side] : []) if (phxWallKey(r, sd)) rm.push({to: {t: 'wall', side: sd}, lb: `${wnameS(r, sd)}の壁の長さ`, n: `${wnameS(r, sd)}の壁の長さ（内法）`, cur: shapeOf(r) ? Math.round(wallL(r, sd).L) : null});
+  res.push({g: '部屋', items: rm});
+  return res;
+}
+function phxWallKey(r, side) {            // その壁の長さ（内法）を決めている数字：{k, sg}。四角は X・Y、ほかの形は数字を動かして調べる
+  const sh = r.shape || 'rect';
+  if (sh === 'rect') return {k: side === 't' || side === 'b' ? 'x' : 'y', sg: 1, rect: true};
+  if (!shapeOf(r) || !rszKeys(r)) return null;
+  const w0 = wallL(r, side); if (!w0 || w0.slant) return null;
+  for (const k of rszKeys(r)) {
+    const t = clone(r); if (kg(t, k) == null) continue; ks(t, k, kg(t, k) + 100);
+    const w1 = shapeOf(t) && wallL(t, side); if (!w1) continue;
+    const dl = w1.L - w0.L;
+    if (Math.abs(dl - 100) < 0.5) return {k, sg: 1};
+    if (Math.abs(dl + 100) < 0.5) return {k, sg: -1};
+  }
+  return null;
+}
+function phxSet(r, to, v) {               // 選んだ欄に数字を入れる（change の中で呼ぶ）。入れられないときは false
+  if (to.t === 'room') { r.ceiling = v; return true; }
+  if (to.t === 'wall') {
+    const wk = phxWallKey(r, to.side); if (!wk) return false;
+    if (wk.rect) { r[wk.k] = v + (isShin(r) ? T() : 0); return true; }
+    const cur = wallL(r, to.side).L; ks(r, wk.k, Math.round(kg(r, wk.k) + wk.sg * (v - cur))); return true;
+  }
+  const list = to.t === 'op' ? r.openings : to.t === 'eq' ? r.eq : r.parts, o = (list || []).find(x => x.id === to.id); if (!o) return false;
+  o[to.k] = v;
+  if (to.k === 'dist') { delete o.approx; if (to.t === 'eq') o.face = true; if (to.t === 'part') o.pos = 'dist'; }
+  if (to.t === 'op' && to.k === 'h') delete o.hfull;
+  return true;
+}
+function phxGuess(r, ph, a, b) {          // 線の向きから、入れる先の初めの案：横の線は W、縦の線は H（まだ数字の無いもの・まだ書いていないものから）
+  const side = ph.side && wallIds(r).includes(ph.side) ? ph.side : null, horiz = Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]);
+  const items = phxTargets(r, side).flatMap(g => g.items), used = new Set((ph.marks || []).map(m => JSON.stringify(m.to)));
+  const want = horiz ? ['w', 'dist'] : ['h', 'sill', 'ceiling'];
+  for (const k of want) { const it = items.find(x => (x.to.k === k) && x.cur == null && !used.has(JSON.stringify(x.to))); if (it) return it; }
+  for (const k of want) { const it = items.find(x => (x.to.k === k) && !used.has(JSON.stringify(x.to))); if (it) return it; }
+  return null;
+}
+function phxOpen(id) {
+  const f = findPhoto(id); if (!f) return;
+  if (typeof tkHide === 'function' && tk.el) tkHide(true);
+  phx = {rid: f.r.id, id, cur: null, pen: false, drag: null};
+  $('#phx').hidden = false; $('#phx_img').removeAttribute('src');
+  phURL(f.ph).then(u => { if (u && phx && phx.id === id) $('#phx_img').src = u; else if (!u) toast('写真の絵がこの iPad にありません（線は引けます）'); });
+  phxLayout(); phxPanel();
+  toast('写真の上を、ペンで測った所にそって線を引いてください');
+}
+function phxClose() {
+  if (!phx) return;
+  const id = phx.id, f = findPhoto(id); phx = null; $('#phx').hidden = true;
+  if (f) sel = {t: 'photo', rid: f.r.id, id}; refresh();
+}
+function phxLayout() {                    // 写真を、空いている所いっぱいに
+  if (!phx) return;
+  const f = findPhoto(phx.id); if (!f) return phxClose();
+  const ar = $('#phx_area').getBoundingClientRect(), W = f.ph.w || 1600, H = f.ph.h || 1200;
+  const sc = Math.max(0.05, Math.min((ar.width - 16) / W, (ar.height - 16) / H)), box = $('#phx_box');
+  box.style.width = W * sc + 'px'; box.style.height = H * sc + 'px'; phx.sc = sc;
+  $('#phx_svg').setAttribute('viewBox', `0 0 ${W} ${H}`);
+  phxDraw();
+}
+function phxDraw() {
+  if (!phx) return;
+  const f = findPhoto(phx.id); if (!f) return;
+  const k = 1 / (phx.sc || 1), d = phx.drag;
+  let h = marksSVG(f.ph, k, phx.cur);
+  if (d) h += `<line x1="${d.a[0]}" y1="${d.a[1]}" x2="${d.b[0]}" y2="${d.b[1]}" stroke="#1565c0" stroke-width="${3 * k}" stroke-dasharray="${8 * k} ${5 * k}" stroke-linecap="round"/>`;
+  $('#phx_svg').innerHTML = h;
+}
+function phxPanel() {
+  if (!phx) return;
+  const f = findPhoto(phx.id); if (!f) return phxClose();
+  const {r, ph} = f, side = ph.side && wallIds(r).includes(ph.side) ? ph.side : null, c = phx.cur;
+  $('#phx_t').textContent = `写真 ${photoNums()[ph.id]}　${r.name || '部屋'}${side ? '・' + wnameS(r, side) + 'の壁' : ''}`;
+  let h;
+  if (!c) {
+    const ms = ph.marks || [];
+    h = `<h3 style="margin-top:0">ペンで寸法を書き込む</h3>
+      <div class="hint">① 写真の上を、ペンで測った所にそって、はしからはしまで線を引く。<br>② 右（下）に出る欄に、ペンで数字を書く（iPad が字にします）。<br>③ 「どこに入れる？」で窓の W などを選んで「入れる」。<br>引いた線を触ると、直したり消したりできます。</div>
+      ${ms.length ? `<div class="grp">書き込んだもの</div><div class="tg">${ms.map(m => `<button data-x="sel" data-v="${m.id}">${m.v != null ? fmt(m.v) : '?'}${m.lb ? '　' + esc(m.lb) : ''}</button>`).join('')}</div>` : ''}
+      ${side ? '' : '<div class="hint" style="color:#e65100">この写真は、まだ壁を選んでいません（部屋の写真）。入れる先は、部屋の全部の壁の物から選びます。</div>'}
+      <div class="btns" style="margin-top:12px"><button data-x="close" class="pri">閉じる</button></div>`;
+  } else {
+    const groups = phxTargets(r, side), key = c.to ? JSON.stringify(c.to) : '';
+    h = `<h3 style="margin-top:0">${c.isNew ? '数字を書く' : '書き込みを直す'}</h3>
+      <input id="phx_v" inputmode="numeric" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="ここにペンで数字" value="${esc(c.raw != null ? c.raw : c.v != null ? c.v : '')}">
+      <div class="hint" id="phx_read" style="font-size:16px"></div>
+      <div class="grp" style="font-size:15px;color:#263238">どこに入れる？</div>
+      ${groups.map(g => `<div class="grp">${esc(g.g)}</div><div class="tg">${g.items.map(it => `<button data-x="to" data-v="${esc(JSON.stringify(it.to))}" data-lb="${esc(it.lb)}" class="${key === JSON.stringify(it.to) ? 'on' : ''}">${esc(it.n)}${it.cur != null ? `<small style="opacity:.7">　今 ${fmt(it.cur)}</small>` : ''}</button>`).join('')}</div>`).join('')}
+      <div class="tg" style="margin-top:8px"><button data-x="to" data-v="" data-lb="" class="${key ? '' : 'on'}">書くだけ（欄に入れない）</button></div>
+      <div class="btns" style="margin-top:12px"><button data-x="ok" class="pri">入れる</button><button data-x="cancel">やめる</button>${c.isNew ? '' : '<button data-x="del" class="dan">この線を消す</button>'}</div>`;
+  }
+  $('#phx_pan').innerHTML = h; phxRead();
+}
+function phxRead() {                      // 読み取った数字を見せる
+  const el = $('#phx_read'), inp = $('#phx_v'); if (!el || !inp || !phx || !phx.cur) return;
+  const v = phxNum(inp.value);
+  el.innerHTML = inp.value.trim() === '' ? '読み取った数字：（まだ）' : v != null ? `読み取った数字：<b style="font-size:22px;color:#1565c0">${fmt(v)}</b>` : `<b style="color:#d32f2f">数字として読めません（「${esc(inp.value)}」）。書き直してください</b>`;
+}
+function phxPt(e) { const b = $('#phx_svg').getBoundingClientRect(), f = findPhoto(phx.id); return [(e.clientX - b.left) / b.width * (f.ph.w || 1600), (e.clientY - b.top) / b.height * (f.ph.h || 1200)]; }
+function phxHit(ph, w) {                  // 触った所に近い線
+  const tol = 22 / (phx.sc || 1);
+  let best = null;
+  for (const m of ph.marks || []) {
+    const [ax, ay] = m.a, [bx, by] = m.b, L2 = (bx - ax) ** 2 + (by - ay) ** 2 || 1, t = Math.max(0, Math.min(1, ((w[0] - ax) * (bx - ax) + (w[1] - ay) * (by - ay)) / L2));
+    const dd = Math.hypot(w[0] - (ax + t * (bx - ax)), w[1] - (ay + t * (by - ay)));
+    if (dd < tol && (!best || dd < best[0])) best = [dd, m];
+  }
+  return best && best[1];
+}
+$('#phx_svg').addEventListener('pointerdown', e => {
+  if (!phx) return;
+  if (e.pointerType === 'pen') phx.pen = true;
+  else if (e.pointerType === 'touch' && phx.pen) return;       // ペンを使っているときは、手のひらが触っても線にしない
+  e.preventDefault();
+  try { $('#phx_svg').setPointerCapture(e.pointerId); } catch (er) {}
+  const w = phxPt(e); phx.drag = {pid: e.pointerId, a: w, b: w, x: e.clientX, y: e.clientY};
+});
+$('#phx_svg').addEventListener('pointermove', e => {
+  const d = phx && phx.drag; if (!d || d.pid !== e.pointerId) return;
+  let b = phxPt(e); const dx = b[0] - d.a[0], dy = b[1] - d.a[1], ang = Math.abs(Math.atan2(dy, dx)) % Math.PI;
+  if (Math.min(ang, Math.PI - ang) < 0.1) b = [b[0], d.a[1]];                 // 横にほぼまっすぐ → 横に
+  else if (Math.abs(ang - Math.PI / 2) < 0.1) b = [d.a[0], b[1]];            // 縦にほぼまっすぐ → 縦に
+  d.b = b; d.moved = d.moved || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 12; phxDraw();
+});
+function phxUp(e) {
+  const d = phx && phx.drag; if (!d || d.pid !== e.pointerId) return;
+  phx.drag = null;
+  const f = findPhoto(phx.id); if (!f) return;
+  if (!d.moved) {                         // 軽く触った：線を選ぶ
+    const m = phxHit(f.ph, d.a);
+    if (m) { phx.cur = {...clone(m), isNew: false}; phxPanel(); }
+    phxDraw(); return;
+  }
+  if (e.type === 'pointercancel') { phxDraw(); return; }
+  const a = d.a.map(Math.round), b = d.b.map(Math.round), g = phxGuess(f.r, f.ph, a, b);
+  phx.cur = {id: uid(), a, b, v: null, to: g ? g.to : null, lb: g ? g.lb : '', isNew: true};
+  phxPanel(); phxDraw();
+}
+$('#phx_svg').addEventListener('pointerup', phxUp);
+$('#phx_svg').addEventListener('pointercancel', phxUp);
+$('#phx_pan').addEventListener('input', e => { if (e.target.id === 'phx_v' && phx && phx.cur) { phx.cur.raw = e.target.value; phx.cur.v = phxNum(e.target.value); phxRead(); phxDraw(); } });   // 写真の上の数字も、すぐ変わる
+$('#phx_pan').addEventListener('click', e => {
+  const bt = e.target.closest('[data-x]'); if (!bt || !phx) return;
+  const x = bt.dataset.x, f = findPhoto(phx.id); if (!f) return phxClose();
+  if (x === 'close') return phxClose();
+  if (x === 'sel') { const m = (f.ph.marks || []).find(q => q.id === bt.dataset.v); if (m) { phx.cur = {...clone(m), isNew: false}; phxPanel(); phxDraw(); } return; }
+  if (!phx.cur) return;
+  if (x === 'to') {                       // 入れる先を選ぶ（書いた数字の欄は書き直さない）
+    phx.cur.to = bt.dataset.v ? JSON.parse(bt.dataset.v) : null; phx.cur.lb = bt.dataset.lb || '';
+    $('#phx_pan').querySelectorAll('[data-x="to"]').forEach(b2 => b2.classList.toggle('on', b2 === bt)); phxDraw(); return;
+  }
+  if (x === 'cancel') { phx.cur = null; phxPanel(); phxDraw(); return; }
+  if (x === 'del') { const id = phx.cur.id; change(() => f.ph.marks = (f.ph.marks || []).filter(m => m.id !== id)); phx.cur = null; phxPanel(); phxDraw(); toast('線を消しました（入れた数字は、そのままです）'); return; }
+  if (x === 'ok') {
+    const inp = $('#phx_v'), c = phx.cur, v = phxNum(inp ? inp.value : c.v);
+    if (v == null && (c.to || (inp && inp.value.trim() !== ''))) { toast('数字が読めません。欄にペンで数字を書いてください'); return; }
+    let ok = true;
+    const m = {id: c.id, a: c.a, b: c.b, v, to: c.to || null, lb: c.to ? c.lb : ''};
+    change(() => {
+      f.ph.marks = f.ph.marks || [];
+      const i = f.ph.marks.findIndex(q => q.id === m.id); if (i >= 0) f.ph.marks[i] = m; else f.ph.marks.push(m);
+      if (m.to && v != null) ok = phxSet(f.r, m.to, v);
+    });
+    phx.cur = null; phxPanel(); phxDraw();
+    toast(!m.to ? '書き込みました（欄には入れていません）' : ok ? `${m.lb} に ${fmt(v)} を入れました` : `${m.lb} が見つかりません（消した物かもしれません）。書き込みだけ残しました`);
+  }
+});
+$('#phx_close').onclick = () => phxClose();
+$('#phx_undo').onclick = () => { $('#b_undo').onclick(); if (phx) { phx.cur = null; if (!findPhoto(phx.id)) return phxClose(); $('#phx').hidden = false; phxPanel(); phxDraw(); } };
+window.addEventListener('resize', () => { if (phx) phxLayout(); });
 
 function geo(p, side) {                  // 壁の左の角 A、向き d（左→右）、部屋の内側への向き n、長さ L、通り芯の端 c0・c1
   const ws = wallsLocal(p.r), w = ws.find(x => x.id === side) || ws[0];
@@ -2849,6 +3102,7 @@ $('#side').addEventListener('click', e => {
   else if (a === 'ph') sel = {t: 'photo', rid: r.id, id: v};
   else if (a === 'ph.side') { const f = findPhoto(sel.id); if (f) change(() => f.ph.side = v || null); }
   else if (a === 'ph.done') sel = {t: 'room', id: r.id};
+  else if (a === 'ph.pen') { phxOpen(sel.id); return; }
   else if (a === 'ph.del') { const f = findPhoto(sel.id); if (!f || !confirm('この写真を消しますか？（「元に戻す」で戻せます。ドライブに入れた写真のファイルは、そのまま残ります）')) return;
     change(() => f.r.photos = f.r.photos.filter(x => x.id !== f.ph.id)); sel = {t: 'room', id: r.id}; }
   else if (a === 'r.copy') {               // 同じ部屋をコピー（扉・窓も。名前は番号を足す。置き場所は横に並べる）
