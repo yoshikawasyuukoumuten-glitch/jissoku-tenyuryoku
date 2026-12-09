@@ -192,7 +192,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/09-2';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/09-3';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -1756,7 +1756,7 @@ function palDrop(it, w) {                 // 図の w に置く
   }
   if (it.t === 'op') {
     const {p, side, s: sv} = at.h, d = newOp(it.v, side); if (it.v !== 'open') d.type = it.k;
-    if (it.sz) { d.w = it.sz[0]; d.h = it.sz[1]; d.wa = d.ha = true; if (it.sill != null) d.sill = it.sill; }   // サッシの大きさ（だいたい）
+    if (it.sz) { d.w = it.sz[0]; d.h = it.sz[1]; if (it.sill != null) d.sill = it.sill; }   // サッシの大きさ（だいたい）
     approxPos(p.r, side, sv, d); sel = {t: 'op', rid: p.r.id, draft: d, isNew: true};
   } else if (it.t === 'eq') {
     const d = newEq(it.v);
@@ -1767,7 +1767,7 @@ function palDrop(it, w) {                 // 図の w に置く
     else { const d = newPart(it.v); partTap(at.p.r, d, w[0] - at.p.ox, w[1] - at.p.oy); sel = {t: 'part', rid: at.p.r.id, draft: d, isNew: true}; }
   }
   if (fold) setFold(false);
-  refresh(); toast(`${it.n}を置きました（場所${it.sz ? 'と大きさ' : ''}はだいたい）。測った数字に直して「決める」`);
+  refresh(); toast(`${it.n}を置きました（場所はだいたい）。測った数字に直して「決める」`);
 }
 function palOverPlan(e) { const rc = svg.getBoundingClientRect(), pc = $('#floors').getBoundingClientRect(); return e.clientX >= rc.left && e.clientX <= rc.right && e.clientY >= rc.top && e.clientY <= rc.bottom && !(e.clientX >= pc.left && e.clientX <= pc.right && e.clientY >= pc.top && e.clientY <= pc.bottom); }   // 一覧は、引っぱっている間は薄いので、その下の図にも置ける
 function palW(e) { const [x, y] = rel(e); return [x / V.s + V.x, y / V.s + V.y]; }
