@@ -208,7 +208,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/09-6';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/09-7';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -357,6 +357,30 @@ function walkGeom(r) {                   // {pts, roles, info:{gap, auto, level,
   const o = startNW(P.map(([x, y]) => [x - mx, y - my]), Rl);
   return {pts: o.pts, roles: o.roles, info};
 }
+// 壁ごとの形で1枚の長さを変えたら、向かいの壁を自動で合わせる（形が閉じたままに）。2026-12-09 信明さん
+//「48000 と打ち込むと変な形になった」→「向かいの壁を自動で合わせる」。この欄を触った時（snap）の形が閉じていたときだけ。
+// 合わせる壁：変えた壁と反対向きの壁のうち、いちばん後の壁（足りなければ前の壁、それも無理なら同じ向きの壁）。打っている途中の数字でも、触った時の長さから計算し直す
+let wkMsg = null;
+function walkFit(r, i) {
+  wkMsg = null;
+  let o0 = null; try { o0 = (JSON.parse(snap).rooms.find(x => x.id === r.id) || {}).walk; } catch (er) {}
+  if (!Array.isArray(o0) || o0.length !== r.walk.length || o0.some((e, k) => !e || !(e.len > 0) || !WDIR[e.d] || e.d !== r.walk[k].d)) return;
+  const end = o0.reduce((q, e) => [q[0] + WDIR[e.d][0] * e.len, q[1] + WDIR[e.d][1] * e.len], [0, 0]);
+  if (Math.hypot(end[0], end[1]) > (D.settings.tol2 || 20)) return;   // 前から閉じていない（最後の壁が自動）の形は、合わせない
+  o0.forEach((e, k) => { if (k !== i && r.walk[k].len !== e.len) { r.walk[k].len = e.len; const el = document.querySelector(`[data-k="r.wk.${k}"]`); if (el) el.value = e.len; } });   // ほかの壁は、触った時の長さに戻してから
+  const n2 = r.walk[i].len; if (!(n2 > 0)) return;
+  const di = r.walk[i].d, a = di === 'r' || di === 'l' ? 0 : 1, sg = WDIR[di][a], delta = (n2 - o0[i].len) * sg;
+  if (!delta) return;
+  const same = r.walk.map((e, k) => k).filter(k => k !== i && WDIR[r.walk[k].d][a] !== 0);
+  const order = [...same.filter(k => WDIR[r.walk[k].d][a] === -sg).reverse(), ...same.filter(k => WDIR[r.walk[k].d][a] === sg).reverse()];
+  for (const j of order) {
+    const nl = Math.round(o0[j].len - delta * WDIR[r.walk[j].d][a]);
+    if (nl < 50) continue;
+    r.walk[j].len = nl; wkMsg = {rid: r.id, j, from: o0[j].len, to: nl};
+    const el = document.querySelector(`[data-k="r.wk.${j}"]`); if (el) el.value = nl;
+    return;
+  }
+}
 function walkFrom(r) {                   // 今の形から、壁の並びを作る（斜めの壁は最後に回して自動に）
   const b = basePoly(r); if (!b) return [{d: 'r', len: null}, {d: 'd', len: null}, {d: 'l', len: null}, {d: 'u', len: null}];
   const n = b.pts.length, E = b.pts.map((a, i) => { const c = b.pts[(i + 1) % n]; return [c[0] - a[0], c[1] - a[1]]; });
@@ -493,7 +517,8 @@ function walkText(r) {                   // 壁を順に入れた形：絵と、
   else if (!a.slant) t = `最後の壁（自動）：${fmt(a.L)}（形を閉じる線）。`;
   else t = `最後の壁（自動・斜め）：計算 ${fmt(a.L)}（横 ${fmt(a.dx)}・縦 ${fmt(a.dy)}）。` + (f.diff == null ? '下の欄に斜めの壁の実測を入れると、計算と比べます。'
     : f.level === 2 ? `<b style="color:#d32f2f">実測 ${fmt(r.wsl)} と ${fmt(Math.abs(f.diff))} ちがいます。測り直しをおすすめします。</b>` : `実測 ${fmt(r.wsl)}、ずれ ${fmt(Math.abs(f.diff))}${f.level ? '（<b style="color:#e65100">少しずれあり</b>）' : '（合っています）'}。`);
-  return `<div style="margin:6px 0">${shapeSVG(r, true)}</div><div class="hint">${t}図の数字は、入れた壁の番号です。</div>`;
+  const fit = wkMsg && wkMsg.rid === r.id && r.walk[wkMsg.j] ? `<div class="hint" style="color:#e65100;font-weight:bold">形が閉じるように、${wkMsg.j + 1}番の壁（${WARR[r.walk[wkMsg.j].d]}）を ${fmt(wkMsg.from)} → ${fmt(wkMsg.to)} に合わせました。ちがう壁だったら、その壁の長さを直してください。</div>` : '';
+  return `<div style="margin:6px 0">${shapeSVG(r, true)}</div>${fit}<div class="hint">${t}図の数字は、入れた壁の番号です。</div>`;
 }
 function basePoly(r) {                   // 入れた数字のままの形（通り芯の部屋は通り芯の形）と、壁ごとの役目（絵の記号）
   const sh = r.shape || 'rect';
@@ -3742,6 +3767,7 @@ $('#side').addEventListener('input', e => {
   }
   if (k.startsWith('r.wk.')) {             // 壁を順に入れる形の長さ
     const n2 = num(val); r.walk[+k.slice(5)].len = n2; e.target.classList.toggle('miss', !(n2 > 0));
+    walkFit(r, +k.slice(5));
     $('#r_walk').innerHTML = walkText(r); $('#r_area').innerHTML = areaHTML(r); draw(); return;
   }
   if (k === 'r.wsl') { r.wsl = num(val); if ($('#r_walk')) $('#r_walk').innerHTML = walkText(r); draw(); return; }
