@@ -87,12 +87,26 @@ button:disabled{opacity:.35}
 .dl button.f::before{content:"📁 "} .dl button.j::before{content:"📄 "}
 #toast{z-index:20;position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#263238;color:#fff;padding:10px 18px;border-radius:10px;font-size:15px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%;text-align:center}
 /* 部品のアイコン（2026-12-08）：図の左に分け方のボタン、触ると右にアイコン。図へ引っぱって置く */
-#pal{position:absolute;left:8px;right:8px;top:62px;z-index:2;pointer-events:none}
-#pal_i{pointer-events:auto;display:flex;flex-wrap:wrap;gap:6px;align-items:stretch;max-height:60vh;overflow-y:auto;width:max-content;max-width:100%;background:rgba(255,255,255,.97);border:1.5px solid #b0bec5;border-radius:10px;padding:6px;box-shadow:0 2px 8px rgba(0,0,0,.15)}
-#pal_i[hidden]{display:none}
-#pal_i .pi{flex:none;width:72px;display:flex;flex-direction:column;align-items:center;gap:1px;padding:4px 2px;border:1.5px solid #cfd8dc;border-radius:8px;background:#fff;font-size:12px;line-height:1.15;text-align:center;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
-#pal_i .pi svg{width:44px;height:44px;pointer-events:none}
-#pal_i .ph{flex:none;width:96px;font-size:12px;color:#607d8b;line-height:1.35;align-self:center}
+#lcol{flex:none;width:68px;background:#eceff1;border-right:1px solid #b0bec5;display:flex;flex-direction:column;gap:5px;padding:6px 4px;overflow-y:auto}
+#lcol.off{display:none}
+#lcol button{display:flex;flex-direction:column;align-items:center;gap:1px;padding:4px 2px;min-height:60px;font-size:12px;line-height:1.2;border:1.5px solid #cfd8dc;border-radius:8px;background:#fff;color:#263238}
+#lcol button svg{width:32px;height:32px;pointer-events:none}
+#lcol button.on{background:#fff3e0;border:2px solid var(--sel);font-weight:bold}
+#llist{position:absolute;left:0;top:0;bottom:0;width:270px;z-index:3;background:#fff;border-right:1.5px solid #90a4ae;box-shadow:2px 0 10px rgba(0,0,0,.15);display:flex;flex-direction:column}
+#llist[hidden]{display:none}
+#ll_h{display:flex;align-items:center;gap:6px;padding:8px 8px 2px;font-weight:bold;font-size:17px}
+#ll_h button{margin-left:auto;font-size:14px;min-height:38px;padding:4px 10px}
+#ll_hint{font-size:12px;color:#607d8b;padding:0 10px 6px;line-height:1.45}
+#ll_i{flex:1;overflow-y:auto;padding:0 6px 24px}
+#ll_i .li{display:flex;align-items:center;gap:8px;padding:4px 4px 4px 6px;border:1.5px solid #e0e0e0;border-radius:8px;margin-bottom:5px;background:#fff;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+#ll_i .li svg{width:40px;height:40px;flex:none;pointer-events:none}
+#ll_i .li .ln{flex:1;min-width:0;font-size:14px;line-height:1.25;pointer-events:none}
+#ll_i .li .ln small{display:block;color:#607d8b;font-size:12px}
+#ll_i .li .fv{flex:none;width:42px;height:42px;min-height:0;font-size:24px;border:none;background:none;color:#b0bec5;padding:0}
+#ll_i .li .fv.on{color:#f9a825}
+#ll_i .li.arm{border:2px solid var(--sel);background:#fff3e0}
+#ll_i .sub{font-size:12px;color:#455a64;font-weight:bold;margin:8px 2px 4px}
+#plan.lopen #floors{left:280px}
 #palg{position:fixed;z-index:30;pointer-events:none;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center}
 #palg[hidden]{display:none}
 #palg svg{width:52px;height:52px;background:rgba(255,255,255,.9);border:2px solid #ef6c00;border-radius:10px}
@@ -142,9 +156,10 @@ button:disabled{opacity:.35}
   <button id="b_save" class="pri" disabled>保存</button>
 </div>
 <div id="main">
+  <div id="lcol" class="off"></div>
   <div id="plan">
     <div id="floors"></div>
-    <div id="pal"><div id="pal_i" hidden></div></div>
+    <div id="llist" hidden></div>
     <svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg>
     <div id="start"></div>
   </div>
@@ -177,7 +192,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/09-1';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/09-2';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -1665,22 +1680,49 @@ const ICO = {
   beam: `<rect x="4" y="4" width="32" height="32" fill="none" stroke="#b0bec5" stroke-width="1.4"/><line x1="4" y1="15" x2="36" y2="15" stroke="#263238" stroke-width="1.6" stroke-dasharray="4 2"/><line x1="4" y1="25" x2="36" y2="25" stroke="#263238" stroke-width="1.6" stroke-dasharray="4 2"/>`,
 };
 const icoSVG = k => `<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg">${ICO[k] || ''}</svg>`;
-const PALS = [                            // 分け方 → [{k（ICO の名前）, n（下の字）, t（置き方）, v（中身）}]
-  {c: 'room', n: '部屋', items: [['rect', '四角'], ['L', 'L型'], ['trap', '台形'], ['walk', '指で描く'], ['st_straight', '直階段'], ['st_L', 'かね折れ階段'], ['st_U', '折り返し階段']].map(([k, n]) => ({k, n, t: k.startsWith('st_') ? 'stair' : 'room', v: k.replace('st_', '')}))},
-  {c: 'door', n: '扉', items: DOORS.map(k => ({k, n: SHORT[k] || k, t: 'op', v: 'door'}))},
-  {c: 'window', n: '窓', items: WINDOWS.map(k => ({k, n: SHORT[k] || k, t: 'op', v: 'window'}))},
+// サッシの形データ（作図部品\サッシの形データ、LIXIL の品番の大きさ）から、窓の「よく使う大きさ」。選ぶと W・H が入るが、だいたいの印を付ける（実測なので測って直す）
+const SASH = [['引き違い', 640, 970], ['引き違い', 1235, 970], ['引き違い', 1640, 970], ['引き違い', 1640, 1830, 0, '引違いテラス'], ['引き違い', 1690, 2030, 0, '引違いテラス'],
+  ['横すべり出し', 640, 370], ['横すべり出し', 640, 640], ['横すべり出し', 730, 570], ['縦すべり出し', 355, 970], ['縦すべり出し', 640, 1170], ['玄関扉 片開き', 924, 2330]];
+const PALS = [                            // 分け方 → [{id, k（ICO の名前）, n（名前）, sub（下の小さい字）, t（置き方）, v（中身）, sz（W・H）, sill}]
+  {c: 'room', n: '部屋', items: [['rect', '四角の部屋'], ['L', 'L型の部屋'], ['trap', '台形の部屋'], ['walk', '指で描く部屋'], ['st_straight', '直階段'], ['st_L', 'かね折れ階段'], ['st_U', '折り返し階段']].map(([k, n]) => ({k, n, t: k.startsWith('st_') ? 'stair' : 'room', v: k.replace('st_', '')}))},
+  {c: 'door', n: '扉', items: DOORS.map(k => ({k, n: k, t: 'op', v: 'door'}))},
+  {c: 'window', n: '窓', items: WINDOWS.flatMap(k => [{k, n: k, sub: '大きさは測って入れる', t: 'op', v: 'window', head: k},
+    ...SASH.filter(x => x[0] === k).map(([, w, h, sill, nm]) => ({k, n: nm || k, sub: `W${fmt(w)}×H${fmt(h)}`, t: 'op', v: 'window', sz: [w, h], sill}))])},
   {c: 'open', n: '開口', items: [{k: '開口', n: '開口', t: 'op', v: 'open'}]},
-  {c: 'eq', n: '設備', items: Object.keys(EQK).map(k => ({k, n: EQK[k].n.replace('・LAN・電話', ''), t: 'eq', v: k}))},
-  {c: 'part', n: '柱など', items: Object.keys(PK).map(k => ({k, n: PK[k], t: 'part', v: k}))},
+  {c: 'eq', n: '設備', items: Object.keys(EQK).map(k => ({k, n: EQK[k].n, sub: EQK[k].p === 'ceil' ? '部屋の中へ' : '壁へ', t: 'eq', v: k}))},
+  {c: 'part', n: '柱など', items: Object.keys(PK).map(k => ({k, n: PK[k], sub: k === 'col' || k === 'sode' ? '壁へ' : '部屋の中へ', t: 'part', v: k}))},
 ];
-let palCat = null, palDrag = null, fold = false;   // fold：右の欄をしまっている（図を広く）。図の物を触る・部品を置くと、また出る
-const PAL_HINT = {room: '空いた所へ引っぱると、新しい部屋（大きさはつまみか数字で）。', door: '壁の上へ引っぱって置く。', window: '壁の上へ引っぱって置く。', open: '壁の上へ引っぱって置く。',
+const PALL = {};                          // id → 部品
+for (const g of PALS) for (const it of g.items) { it.id = `${g.c}:${it.k}${it.sz ? '@' + it.sz.join('x') : ''}`; PALL[it.id] = it; }
+const FAV0 = ['room:rect', 'door:片開きドア', 'door:引き違い戸', 'window:引き違い@1640x970', 'window:引き違い@1690x2030', 'eq:outlet'];   // ★よく使う の初め
+const favIds = () => { try { const v = JSON.parse(localStorage.getItem('jissoku2:fav')); if (Array.isArray(v)) return v; } catch (e) {} return [...FAV0]; };
+function favToggle(id) { const f = favIds(), i = f.indexOf(id); if (i >= 0) f.splice(i, 1); else f.push(id); try { localStorage.setItem('jissoku2:fav', JSON.stringify(f)); } catch (e) {} }
+ICO.star = `<path d="M20 4l4.7 10 10.8 1.2-8 7.4 2.3 10.7L20 27.8l-9.8 5.5 2.3-10.7-8-7.4L15.3 14Z" fill="#f9a825" stroke="#e65100" stroke-width="1.4"/>`;
+const PTABS = [['fav', 'よく使う', 'star'], ['room', '部屋', 'rect'], ['door', '扉', '片開きドア'], ['window', '窓', '引き違い'], ['open', '開口', '開口'], ['eq', '設備', 'outlet'], ['part', '柱など', 'col']];
+// 左のタブの列（2026-12-09 信明さん「画面を DocPlot 風に」→ 左にいつも細いタブの列。触ると一覧。☆でよく使うへ）
+let palCat = null, palDrag = null, palArm = null, palCur = [], fold = false;   // palArm：触って選んだ部品（次に図を触った所へ置く）。fold：右の欄をしまっている
+const PAL_HINT = {fav: '☆を押した部品が、ここに並びます。', room: '空いた所に、新しい部屋を置きます（大きさはつまみか数字で）。', door: '壁に置きます。', window: '壁に置きます。大きさ付きは、サッシの品番の大きさが入ります（だいたいの印。測って直す）。', open: '壁に置きます。',
   eq: '壁の物は壁へ、照明・換気扇・点検口は部屋の中へ。', part: '柱型・袖壁は壁へ、独立柱・梁型は部屋の中へ。'};
+const palList = c => c === 'fav' ? favIds().map(id => PALL[id]).filter(Boolean) : ((PALS.find(x => x.c === c) || {}).items || []);
 function palRender() {
-  const g = PALS.find(x => x.c === palCat), pi = $('#pal_i');
-  pi.hidden = !g;
-  pi.innerHTML = g ? `<div class="ph">${PAL_HINT[g.c]}</div>` + g.items.map((it, i) => `<div class="pi" data-pi="${i}">${icoSVG(it.k)}<span>${esc(it.n)}</span></div>`).join('') : '';
+  $('#lcol').innerHTML = PTABS.map(([c, n, k]) => `<button data-pc="${c}" class="${palCat === c ? 'on' : ''}">${icoSVG(k)}<span>${n}</span></button>`).join('');
+  const ll = $('#llist'); ll.hidden = !palCat; $('#plan').classList.toggle('lopen', !!palCat);
+  if (!palCat) { palCur = []; return; }
+  palCur = palList(palCat); const fv = new Set(favIds()), tab = PTABS.find(x => x[0] === palCat);
+  ll.innerHTML = `<div id="ll_h">${icoSVG(tab[2]).replace('<svg ', '<svg width="24" height="24" ')}${tab[1]}<button data-ll="close">しまう ◀</button></div>
+    <div id="ll_hint">${PAL_HINT[palCat]}図へ引っぱって置くか、触って選んでから図を触って置きます。</div>
+    <div id="ll_i">${palCur.map((it, i) => `${it.head && palCat === 'window' && i ? '<div class="sub"></div>' : ''}<div class="li ${palArm === it ? 'arm' : ''}" data-pi="${i}">${icoSVG(it.k)}<div class="ln">${esc(it.n)}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</div><button class="fv ${fv.has(it.id) ? 'on' : ''}" data-fav="${esc(it.id)}">${fv.has(it.id) ? '★' : '☆'}</button></div>`).join('')
+      || '<div class="hint" style="padding:6px">まだありません。ほかのタブの部品の ☆ を押すと、ここに入ります。</div>'}</div>`;
 }
+$('#lcol').addEventListener('click', e => {
+  const b = e.target.closest('[data-pc]'); if (!b || !D) return;
+  palCat = palCat === b.dataset.pc ? null : b.dataset.pc; palArm = null; palRender();
+});
+$('#llist').addEventListener('click', e => {
+  if (e.target.closest('[data-ll="close"]')) { palCat = null; palArm = null; palRender(); return; }
+  const f = e.target.closest('[data-fav]');
+  if (f) { const id = f.dataset.fav, on = favIds().includes(id); favToggle(id); const sc = $('#ll_i').scrollTop; palRender(); $('#ll_i').scrollTop = sc; toast(on ? `${PALL[id].n}を、よく使うから外しました` : `${PALL[id].n}を、よく使うに入れました`); }
+});
 function palWall(w) {                     // 置いた所にいちばん近い壁（この階）：{p, side, s}
   let best = null; const tol = 44 / V.s;
   for (const p of PL) for (const side of wallIds(p.r)) {
@@ -1700,7 +1742,7 @@ function palWhere(it, w) {                // 置ける所と、その説明：{o
 }
 function palDrop(it, w) {                 // 図の w に置く
   const at = palWhere(it, w);
-  if (!at.ok) { toast(`${it.n}は、${at.txt}引っぱってください`); return; }
+  if (!at.ok) { toast(`${it.n}は、${at.txt}置いてください`); return; }
   if (it.t === 'room' || it.t === 'stair') {
     const last = D.rooms.filter(x => x.floor === floor).slice(-1)[0] || {};
     const nr = {id: uid(), floor, dim: D.settings.dim === 'shin' ? 'shin' : 'in', name: it.t === 'stair' ? '階段' : '', top: last.top || '北', x: null, y: null, ceiling: null, openings: []};
@@ -1710,10 +1752,11 @@ function palDrop(it, w) {                 // 図の w に置く
     const S = phShape(nr); nr.pos = {x: Math.round((w[0] - S.W / 2) / 10) * 10, y: Math.round((w[1] - S.H / 2) / 10) * 10};
     change(() => D.rooms.push(nr)); sel = {t: 'room', id: nr.id};
     if (it.v === 'walk') { sketch = {rid: nr.id}; refresh(); toast('図の上を、部屋の角から指でぐるっと1周なぞってください'); return; }
-    if (fold) setFold(false); refresh(); toast(`${it.n}の部屋を置きました。大きさは、オレンジの丸を引っぱるか、数字を入れてください`); return;
+    if (fold) setFold(false); refresh(); toast(`${it.n}を置きました。大きさは、オレンジの丸を引っぱるか、数字を入れてください`); return;
   }
   if (it.t === 'op') {
     const {p, side, s: sv} = at.h, d = newOp(it.v, side); if (it.v !== 'open') d.type = it.k;
+    if (it.sz) { d.w = it.sz[0]; d.h = it.sz[1]; d.wa = d.ha = true; if (it.sill != null) d.sill = it.sill; }   // サッシの大きさ（だいたい）
     approxPos(p.r, side, sv, d); sel = {t: 'op', rid: p.r.id, draft: d, isNew: true};
   } else if (it.t === 'eq') {
     const d = newEq(it.v);
@@ -1724,21 +1767,21 @@ function palDrop(it, w) {                 // 図の w に置く
     else { const d = newPart(it.v); partTap(at.p.r, d, w[0] - at.p.ox, w[1] - at.p.oy); sel = {t: 'part', rid: at.p.r.id, draft: d, isNew: true}; }
   }
   if (fold) setFold(false);
-  refresh(); toast(`${it.n}を置きました（場所はだいたい）。数字を入れて「決める」`);
+  refresh(); toast(`${it.n}を置きました（場所${it.sz ? 'と大きさ' : ''}はだいたい）。測った数字に直して「決める」`);
 }
-function palOverPlan(e) { const rc = svg.getBoundingClientRect(), pc = $('#floors').getBoundingClientRect(); return e.clientX >= rc.left && e.clientX <= rc.right && e.clientY >= rc.top && e.clientY <= rc.bottom && !(e.clientX <= pc.right && e.clientY >= pc.top && e.clientY <= pc.bottom); }   // アイコンの欄は、引っぱっている間は薄いので、その下の図にも置ける
+function palOverPlan(e) { const rc = svg.getBoundingClientRect(), pc = $('#floors').getBoundingClientRect(); return e.clientX >= rc.left && e.clientX <= rc.right && e.clientY >= rc.top && e.clientY <= rc.bottom && !(e.clientX >= pc.left && e.clientX <= pc.right && e.clientY >= pc.top && e.clientY <= pc.bottom); }   // 一覧は、引っぱっている間は薄いので、その下の図にも置ける
 function palW(e) { const [x, y] = rel(e); return [x / V.s + V.x, y / V.s + V.y]; }
-$('#pal_i').addEventListener('pointerdown', e => {
-  const b = e.target.closest('[data-pi]'); if (!b || !D) return;
-  const g = PALS.find(x => x.c === palCat); if (!g) return;
-  e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (er) {}
-  palDrag = {it: g.items[+b.dataset.pi], pid: e.pointerId, x: e.clientX, y: e.clientY, moved: false};
+// 一覧の部品：右（図の方）へ引っぱると置く。縦に動かすと一覧が動く（touch-action:pan-y）。軽く触ると「選んだ」になり、次に図を触った所へ置く
+$('#llist').addEventListener('pointerdown', e => {
+  const b = e.target.closest('[data-pi]'); if (!b || !D || e.target.closest('[data-fav]')) return;
+  palDrag = {it: palCur[+b.dataset.pi], pid: e.pointerId, x: e.clientX, y: e.clientY, moved: false};
 });
-$('#pal_i').addEventListener('pointermove', e => {
+$('#llist').addEventListener('pointermove', e => {
   const d = palDrag; if (!d || d.pid !== e.pointerId) return;
-  if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return;
+  const dx = e.clientX - d.x, dy = e.clientY - d.y;
+  if (!d.moved) { if (Math.hypot(dx, dy) < 10) return; if (Math.abs(dy) > Math.abs(dx)) { palDrag = null; return; } }   // 縦に動かしたときは、一覧を動かす
   const gh = $('#palg');
-  if (!d.moved) { d.moved = true; gh.innerHTML = icoSVG(d.it.k) + '<span></span>'; gh.hidden = false; $('#pal_i').style.opacity = .2; }   // 引っぱっている間は、アイコンの欄を薄く（図が見えるように）
+  if (!d.moved) { d.moved = true; try { e.target.closest('[data-pi]').setPointerCapture(e.pointerId); } catch (er) {} gh.innerHTML = icoSVG(d.it.k) + '<span></span>'; gh.hidden = false; $('#llist').style.opacity = .2; }   // 引っぱっている間は、一覧を薄く（図が見えるように）
   gh.style.left = e.clientX + 'px'; gh.style.top = (e.clientY - 34) + 'px';
   const over = palOverPlan(e), at = over && palWhere(d.it, palW(e));
   gh.querySelector('span').textContent = !over ? d.it.n : at.ok ? at.txt : at.txt + '置いてください';
@@ -1746,13 +1789,18 @@ $('#pal_i').addEventListener('pointermove', e => {
 });
 function palUp(e) {
   const d = palDrag; if (!d || d.pid !== e.pointerId) return;
-  palDrag = null; $('#palg').hidden = true; $('#pal_i').style.opacity = '';
-  if (!d.moved) { toast(`${d.it.n}：図の上へ引っぱって置いてください`); return; }
+  palDrag = null; $('#palg').hidden = true; $('#llist').style.opacity = '';
+  if (!d.moved) {
+    if (e.type !== 'pointerup') return;
+    palArm = palArm === d.it ? null : d.it; const sc = $('#ll_i').scrollTop; palRender(); $('#ll_i').scrollTop = sc;
+    if (palArm) toast(`${d.it.n}：図の${d.it.t === 'room' || d.it.t === 'stair' ? '空いた所' : palWhere(d.it, [1e9, 1e9]).txt.replace('の上へ', '').replace('へ', '')}を触ると、そこに置きます`);
+    return;
+  }
   if (e.type === 'pointercancel' || !palOverPlan(e)) return;
-  palDrop(d.it, palW(e));
+  palArm = null; palDrop(d.it, palW(e)); palRender();
 }
-$('#pal_i').addEventListener('pointerup', palUp);
-$('#pal_i').addEventListener('pointercancel', palUp);
+$('#llist').addEventListener('pointerup', palUp);
+$('#llist').addEventListener('pointercancel', palUp);
 palRender();
 
 // ---------- 写真にペンで寸法を書き込む（2026-12-08 信明さん。決定事項 9.「iPad上でペンで寸法を書き込むと、数字を読み取って入力欄に入れる」） ----------
@@ -2009,11 +2057,11 @@ function tx(p, s, px, c = '#111', rot = 0, ex = '') {
 }
 function draw() {
   const fl = $('#floors');
+  $('#lcol').classList.toggle('off', !D);
   if (!D) { svg.innerHTML = ''; fl.innerHTML = ''; return; }
   // 図の上の1行（2026-12-08 信明さん「画面を広く使いたい。ドロップダウンとかでツールをまとめて」）：階・部品はドロップダウン、右の欄はしまえる
   fl.innerHTML = `<select id="fl_sel">${[1, 2, 3].map(f => { const n = D.rooms.filter(r => r.floor === f).length; return `<option value="${f}" ${f === floor ? 'selected' : ''}>${f}階${n ? `（${n}部屋）` : ''}</option>`; }).join('')}</select>`
     + (floor > 1 ? `<button data-lower="1" class="${showLower() ? 'on' : ''}" style="font-size:14px">${floor - 1}階を薄く</button>` : '')
-    + `<select id="pal_sel" class="${palCat ? 'on' : ''}"><option value="">${palCat ? '部品をしまう' : '部品 ▾'}</option>${PALS.map(g => `<option value="${g.c}" ${palCat === g.c ? 'selected' : ''}>${g.n}</option>`).join('')}</select>`
     + `<button data-side="1" style="font-size:14px">${fold ? '◀ 欄を出す' : '欄をしまう ▶'}</button>`;
   out = []; PL = placed(floor); JN = joinsOf(PL);
   if (!PL.length) out.push(`<text x="50%" y="50%" text-anchor="middle" font-size="18" fill="#90a4ae">${floor}階には、まだ部屋がありません。右の「部屋を足す」から</text>`);
@@ -2100,9 +2148,9 @@ function drawRoom(p) {
     if (!sp) { tx(at(g, g.L / 2, 230), `${CAT[o.cat]}（${!o.w ? 'W' : '寄り寸法'}がまだ）`, fpx(110, 11, 15), '#d32f2f'); continue; }
     sym(g, o, sp, c);
     const rot = wallRot(g);
-    const lab = opText(o, r) + (o.approx ? '（位置だいたい）' : '');
+    const lab = opText(o, r) + (o.approx ? '（位置だいたい）' : '') + (o.wa || o.ha ? '（大きさだいたい）' : '');
     const ln0 = jn[o.side].length ? Math.max(200, (22 + 30 * rows[o.side] + 30) / V.s) : 200;
-    tx(at(g, (sp.s0 + sp.s1) / 2, ln0), lab, fpx(100, 10, 15), (opH(r, o) && (!needSill(o) || opSill(r, o) != null) && !o.approx) ? c : '#d32f2f', rot);
+    tx(at(g, (sp.s0 + sp.s1) / 2, ln0), lab, fpx(100, 10, 15), (opH(r, o) && (!needSill(o) || opSill(r, o) != null) && !o.approx && !o.wa && !o.ha) ? c : '#d32f2f', rot);
   }
   // 寸法（壁の外側。区切り寸法と全体の寸法）
   for (const side of wallIds(r)) {
@@ -2536,7 +2584,6 @@ $('#floors').addEventListener('click', e => {
   if (e.target.closest('[data-side]')) setFold(!fold);
 });
 $('#floors').addEventListener('change', e => {
-  if (e.target.id === 'pal_sel') { palCat = e.target.value || null; palRender(); draw(); return; }
   if (e.target.id !== 'fl_sel') return;
   floor = +e.target.value;
   if (sel && sel.t !== 'site') { const id = sel.rid || sel.id; if (!room(id) || room(id).floor !== floor) sel = null; }
@@ -2591,6 +2638,11 @@ function approxPos(r, side, s, d) {       // 触った所から、近い方の�
   d.approx = true;
 }
 function onTap(wx, wy) {
+  if (palArm && D && !sketch) {           // 一覧で触って選んだ部品を、触った所へ置く
+    const it = palArm, at = palWhere(it, [wx, wy]);
+    if (!at.ok) { toast(`${it.n}は、${at.txt.replace('へ', '')}を触ってください（やめるときは、一覧の部品をもう一度触る）`); return; }
+    palArm = null; palDrop(it, [wx, wy]); palRender(); return;
+  }
   if (sel && sel.t === 'fill' && sel.cutMode) {   // 区切る線を選ぶ：触った所にいちばん近い線
     const tol = 30 / V.s; let best = null;
     for (const L of sel.lines || []) { const d = L.ax === 'x' ? (wy >= L.a0 - tol && wy <= L.a1 + tol ? Math.abs(wx - L.v) : 1e9) : (wx >= L.a0 - tol && wx <= L.a1 + tol ? Math.abs(wy - L.v) : 1e9); if (d < tol && (!best || d < best.d)) best = {L, d}; }
@@ -2722,6 +2774,7 @@ function checks(onlyRoom) {               // 測り忘れ・おかしい所
       if (o.cat === 'open' && o.frame == null) miss.push('枠のあり・なし');
       if (miss.length) res.push([g2, `${on}：${miss.join('・')}がまだ`]);
       if (o.approx && !o.full && !o.center) res.push([g2, `${on}：寄り寸法がだいたいのまま`]);
+      if (o.wa || o.ha) res.push([g2, `${on}：${[o.wa && 'W', o.ha && 'H'].filter(Boolean).join('・')}がサッシの大きさ（だいたい）のまま`]);
       const sp = span(r, o), L = wlen(r, o.side);
       if (sp && L && (sp.s0 < 0 || sp.s1 > L)) res.push([g2, `${on}：壁の長さ（${fmt(L)}）をこえています`]);
       if (sp) for (const o2 of r.openings) {
@@ -3227,10 +3280,10 @@ function opHTML() {
     ${needRun(d) ? `<div class="fld"><label>戸が走る面（戸が壁のどちらの面を動くか）</label>${seg('d.run', [['in', 'この部屋の側'], ['out', isGenkan(d) ? '外の側' : '壁の向こう側（廊下など）']], d.run === 'out' ? 'out' : 'in')}</div>` : ''}
     ${c === 'open' ? `<div class="fld"><label>幅</label>${seg('d.full', [['false', '数字で入れる'], ['true', '壁いっぱい（両側の角まで）']], d.full ? 'true' : 'false')}
       ${d.full ? `<div class="hint">幅は、壁の内法${d.side && wlen(r, d.side) ? ` ${fmt(wlen(r, d.side))}` : ''}（自動）。寄り寸法は要りません。</div>` : ''}</div>` : ''}
-    ${d.full ? '' : `<div class="fld"><label>W（幅）${needSill(d) ? '　内のり' : ''}</label><div class="row">${inp('d.w', d.w, '', !d.w)}<span class="unit">mm</span></div></div>`}
+    ${d.full ? '' : `<div class="fld"><label>W（幅）${needSill(d) ? '　内のり' : ''}</label><div class="row">${inp('d.w', d.w, '', !d.w || d.wa)}<span class="unit">mm</span><span class="unit" id="d_wa" style="color:#d32f2f">${d.wa ? 'サッシの大きさ（だいたい）' : ''}</span></div></div>`}
     <div class="fld"><label>H（高さ）</label>${c === 'open' ? `${seg('d.hfull', [['false', '数字で入れる'], ['true', '天井いっぱい']], d.hfull ? 'true' : 'false')}` : ''}
       ${d.hfull ? `<div class="hint" id="d_hfull">${r.ceiling ? `H は 天井高 ${fmt(r.ceiling)}${d.sill ? ` − 床から開口の下 ${fmt(d.sill)}` : ''} ＝ ${fmt(opH(r, d))}（自動。天井高を直すと一緒に変わります）` : '<span style="color:#d32f2f">部屋の天井高がまだです</span>'}</div>`
-        : `<div class="row" style="margin-top:${c === 'open' ? 8 : 0}px">${inp('d.h', d.h, '', !d.h)}<span class="unit">mm</span></div>`}</div>
+        : `<div class="row" style="margin-top:${c === 'open' ? 8 : 0}px">${inp('d.h', d.h, '', !d.h || d.ha)}<span class="unit">mm</span><span class="unit" id="d_ha" style="color:#d32f2f">${d.ha ? 'サッシの大きさ（だいたい）' : ''}</span></div>`}</div>
     ${d.full ? '' : `<div class="fld"><label>付ける位置</label>${seg('d.center', [['false', '寄り寸法で入れる'], ['true', '壁の真ん中（センター）に付ける']], d.center ? 'true' : 'false')}
       ${d.center ? `<div class="hint">壁の真ん中に付けます。寄り寸法は自動${(() => { const sp = span(r, d); return sp ? `（左右とも ${fmt(sp.s0 + edgeOff(r, d.side)[0])}${isShin(r) ? '、通り芯から' : '、角から'}）` : '（W を入れると出ます）'; })()}。</div>` : ''}</div>
       ${d.center ? '' : `<div class="fld"><label>寄り寸法（部屋の中からこの壁を見て、${isShin(r) ? '通り芯（壁の真ん中）' : '角'}から${CAT[c]}の近い方の端まで。図の壁の両はしに、オレンジの「左」「右」が出ています）</label>
@@ -3268,6 +3321,7 @@ function cleanOp(d) {
   if (!isOyako(o) || !o.ko) delete o.ko;
   if (o.cat !== 'open') delete o.frame; if (o.cat === 'door' || isGenkan(o)) delete o.sill;
   if (!o.approx) delete o.approx;
+  if (!o.wa || o.full) delete o.wa; if (!o.ha || o.hfull) delete o.ha;
   return o;
 }
 
@@ -3575,6 +3629,7 @@ $('#side').addEventListener('input', e => {
   if (k.startsWith('d.')) {
     const f = k.slice(2); sel.draft[f] = f === 'sill' && needSill(sel.draft) && /^\s*[0０]\s*$/.test(val) ? 0 : num(val);   // 窓の床からは 0（掃き出し窓）も入る（2026-12-03 信明さん）
     if (f === 'dist') { sel.draft.approx = false; $('#d_approx').textContent = ''; }
+    if (f === 'w' || f === 'h') { delete sel.draft[f === 'w' ? 'wa' : 'ha']; const el = $('#d_' + (f === 'w' ? 'wa' : 'ha')); if (el) el.textContent = ''; }
     if (f === 'w' && sel.draft.center) { const sp = span(room(sel.rid), sel.draft); document.querySelectorAll('#side .hint').forEach(el => { if (el.textContent.startsWith('壁の真ん中に付けます')) el.textContent = `壁の真ん中に付けます。寄り寸法は自動${sp ? `（左右とも ${fmt(sp.s0 + edgeOff(room(sel.rid), sel.draft.side)[0])}${isShin(room(sel.rid)) ? '、通り芯から' : '、角から'}）` : '（W を入れると出ます）'}。`; }); }
     e.target.classList.toggle('miss', f === 'ko' ? false : f !== 'sill' || needSill(sel.draft) ? sel.draft[f] == null : false);
     if (f === 'h' && sel.draft.sfull && $('#d_sfull')) $('#d_sfull').innerHTML = sfullText(room(sel.rid), sel.draft);
