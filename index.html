@@ -216,7 +216,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/09-8';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/09-9';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -1416,8 +1416,8 @@ const lowerPL = () => floor > 1 && showLower() ? placed(floor - 1).filter(q => q
 const clines = (r, ax) => { const h = T() / 2;   // 縦・横の壁の真ん中の線（部屋の左上から）
   return [...new Set(wallsLocal(r).filter(w => !w.slant && (ax === 'x' ? Math.abs(w.d[0]) < 0.5 : Math.abs(w.d[1]) < 0.5))
     .map(w => Math.round((ax === 'x' ? w.A[0] - w.n[0] * h : w.A[1] - w.n[1] * h) * 10) / 10))]; };
-function lowerSnap(ps, dx, dy) {          // 部屋たち ps を (dx, dy) ずらしたとき、下の階の壁の真ん中の線にそろうように直したずらし
-  const low = lowerPL(); if (!low.length) return [dx, dy];
+function lowerSnap(ps, dx, dy, low = lowerPL()) {   // 部屋たち ps を (dx, dy) ずらしたとき、下の階（low）の壁の真ん中の線にそろうように直したずらし
+  if (!low.length) return [dx, dy];
   const tol = 30 / V.s, out = [dx, dy];
   for (const [k, ax] of [[0, 'x'], [1, 'y']]) {
     const L = low.flatMap(q => clines(q.r, ax).map(v => v + (ax === 'x' ? q.ox : q.oy)));
@@ -2208,7 +2208,7 @@ function helpLine() {
     case 'ceil': return '下がり天井・勾配天井：壁か部屋の中を触って場所を入れ、天井の高さを入れて「決める」。';
     case 'photo': return 'どの壁の写真かを選び、メモがあれば入れて「これでよい」。';
     case 'fill': return sel.cutMode ? '青い点線（区切れる線）を触ると、そこで区切ります。' : '囲まれた所を選んでいます。右の欄から、ここを部屋にできます。';
-    case 'all': return `${floor}階の部屋を、まとめて動かせます。図を引っぱってください。`;
+    case 'all': return sel.ids ? (sel.ids.length ? `${B(sel.ids.length + '部屋')}を選んでいます。部屋を触ると、選ぶ・外す。図を引っぱると、選んだ部屋が一緒に動きます。` : '一緒に動かす部屋を、図で触ってください。') : `${floor}階の部屋を、まとめて動かせます。図を引っぱってください。`;
     case 'site': return '現場の決まり（壁厚・目盛り・寸法の入れ方など）を、右の欄で直せます。';
   }
   return '';
@@ -2229,7 +2229,7 @@ function sideMarks() {
   }
 }
 let JN = {};
-const isSelRoom = r => !!sel && (sel.rid === r.id || (sel.t === 'room' && sel.id === r.id) || (sel.t === 'all' && r.floor === floor));
+const isSelRoom = r => !!sel && (sel.rid === r.id || (sel.t === 'room' && sel.id === r.id) || (sel.t === 'all' && r.floor === floor && (!sel.ids || sel.ids.includes(r.id))));
 function ring(p) {                       // 壁（内法の形と、壁厚ぶん外の形）
   const inn = innW(p), o = offsetPoly(inn, -T()), path = q => 'M' + q.map(v => P(v).join(' ')).join(' L') + ' Z';
   return path(o) + ' ' + path(inn);
@@ -2599,7 +2599,7 @@ svg.addEventListener('pointerdown', e => {
       const hd = p && partHandles(p, sel.draft).map(hh => [Math.hypot(hh.w[0] - w[0], hh.w[1] - w[1]), hh]).filter(a => a[0] < 22 / V.s).sort((a, b) => a[0] - b[0]).map(a => a[1])[0];
       if (hd) gest.qh = {k: hd.k, w0: w, base: clone(sel.draft)};
     }
-    if (sel && sel.t === 'all') gest.all = true;   // この階をまとめて動かす
+    if (sel && sel.t === 'all' && (!sel.ids || sel.ids.length)) gest.all = true;   // この階をまとめて動かす（選んだ部屋だけのときは、その部屋たち）
     else if (!gest.qh) { clearTimeout(lpTimer); lpTimer = setTimeout(() => longPress(x, y), 450); }
   }
   else if (pts.size === 2) {
@@ -2616,7 +2616,7 @@ svg.addEventListener('pointermove', e => {
       for (const [a, b] of [['fill', 'none'], ['stroke', '#ef6c00'], ['stroke-width', '3'], ['stroke-linejoin', 'round'], ['stroke-linecap', 'round']]) el.setAttribute(a, b); svg.appendChild(el); }
     el.setAttribute('points', gest.sc.map(a => a.join(',')).join(' ')); return;
   }
-  if (gest.m === 'tap' || gest.m === 'pan' || gest.m === 'drag' || gest.m === 'resize' || gest.m === 'qres') {
+  if (gest.m === 'tap' || gest.m === 'pan' || gest.m === 'drag' || gest.m === 'resize' || gest.m === 'qres' || gest.m === 'dragall') {   // dragall：12/09-9 まで抜けていて、動かし始めの1回しか動かなかった
     const [x, y] = rel(e);
     if (gest.m === 'tap' && Math.hypot(x - gest.sx, y - gest.sy) > 10) {
       clearTimeout(lpTimer);
@@ -2632,7 +2632,7 @@ svg.addEventListener('pointermove', e => {
           ownLines: clines(r, vert ? 'x' : 'y').map(v => v + (vert ? r.pos.x : r.pos.y))});
         gest.m = 'resize';
       }
-      else if (gest.all) { gest.m = 'dragall'; gest.before = JSON.stringify(D); freezeFloor(floor); gest.start = PL.map(p => ({id: p.r.id, x: p.r.pos.x, y: p.r.pos.y})); }
+      else if (gest.all) { gest.m = 'dragall'; gest.before = JSON.stringify(D); freezeFloor(floor); gest.start = PL.filter(p => !sel.ids || sel.ids.includes(p.r.id)).map(p => ({id: p.r.id, x: p.r.pos.x, y: p.r.pos.y})); }
       else if (gest.room) { gest.m = 'drag'; gest.before = JSON.stringify(D); freezeFloor(floor); }
       else gest.m = 'pan';
     }
@@ -2641,7 +2641,9 @@ svg.addEventListener('pointermove', e => {
     if (gest.m === 'qres') { partDrag(gest.qh, [x / V.s + V.x, y / V.s + V.y]); draw(); }
     if (gest.m === 'dragall') {
       for (const s0 of gest.start) room(s0.id).pos = {x: s0.x, y: s0.y};
-      const ps = placed(floor), [dx, dy] = lowerSnap(ps, Math.round((x - gest.sx) / V.s), Math.round((y - gest.sy) / V.s));
+      const pa = placed(floor), ids = gest.start.map(s1 => s1.id), ps = pa.filter(q => ids.includes(q.r.id));
+      const tg = sel && sel.ids ? [...pa.filter(q => !ids.includes(q.r.id) && q.r.top === (ps[0] || {r: {}}).r.top), ...lowerPL()] : lowerPL();   // 選んだ部屋だけのときは、ほかの部屋の壁の真ん中の線にも吸い付く
+      const [dx, dy] = lowerSnap(ps, Math.round((x - gest.sx) / V.s), Math.round((y - gest.sy) / V.s), tg);
       for (const s0 of gest.start) room(s0.id).pos = {x: s0.x + dx, y: s0.y + dy};
       gest.moved = [dx, dy]; draw();
     }
@@ -2669,7 +2671,7 @@ function pend(e) {
     refresh(); toast(`「${r.name || '部屋'}」の大きさ：${shapeText(r)}${isShin(r) ? '（芯々）' : '（内法）'}${r.shape === 'trap' ? '。斜めの壁は測って入れてください' : ''}`); }
   if (gest && gest.m === 'dragall') { const before = gest.before, mv = gest.moved || [0, 0]; gest = {m: 'done'};
     if (before !== JSON.stringify(D)) { hist.push(before); if (hist.length > 100) hist.shift(); dirty = true; }
-    refresh(); toast(`${floor}階の部屋を全部、${mv[0] ? `横に ${fmt(Math.abs(mv[0]))}` : ''}${mv[0] && mv[1] ? '・' : ''}${mv[1] ? `縦に ${fmt(Math.abs(mv[1]))}` : ''}${!mv[0] && !mv[1] ? '動かしませんでした' : ' 動かしました'}`); }
+    refresh(); toast(`${sel && sel.ids ? `選んだ部屋（${sel.ids.length}部屋）を` : `${floor}階の部屋を全部、`}${mv[0] ? `横に ${fmt(Math.abs(mv[0]))}` : ''}${mv[0] && mv[1] ? '・' : ''}${mv[1] ? `縦に ${fmt(Math.abs(mv[1]))}` : ''}${!mv[0] && !mv[1] ? '動かしませんでした' : ' 動かしました'}`); }
   pts.delete(e.pointerId);
   if (gest && gest.m === 'pinch') gest = {m: 'done'};
   if (!pts.size) gest = null;
@@ -2750,6 +2752,12 @@ function approxPos(r, side, s, d) {       // 触った所から、近い方の�
   d.approx = true;
 }
 function onTap(wx, wy) {
+  if (sel && sel.t === 'all' && sel.ids && !palArm) {   // 一緒に動かす部屋を選ぶ：触った部屋を、選ぶ・外す
+    const p = [...PL].reverse().find(q => inPoly([wx, wy], offsetPoly(innW(q), -T())));
+    if (!p) { toast('部屋を触ると、選ぶ・外す。おわるときは、右の欄の「おわる」'); return; }
+    const i = sel.ids.indexOf(p.r.id); if (i >= 0) sel.ids.splice(i, 1); else sel.ids.push(p.r.id);
+    refresh(); toast(`${p.r.name || '部屋'}を${i >= 0 ? '外しました' : '選びました'}（${sel.ids.length}部屋）`); return;
+  }
   if (palArm && D && !sketch) {           // 一覧で触って選んだ部品を、触った所へ置く
     const it = palArm, at = palWhere(it, [wx, wy]);
     if (!at.ok) { toast(`${it.n}は、${at.txt.replace('へ', '')}を触ってください（やめるときは、一覧の部品をもう一度触る）`); return; }
@@ -2968,7 +2976,7 @@ function siteHTML() {
     <button data-a="settings" style="font-size:15px;min-height:40px">現場の決まりを見る・直す</button>
     <h3>${floor}階の部屋</h3>
     <div class="list">${rs.map(r => `<button data-a="room" data-v="${r.id}">${esc(r.name || '（部屋名なし）')}　${shapeOf(r) ? `${shapeText(r)}${isShin(r) ? '（芯々）' : '（内法）'}　${areaS(areaT(r))}` : '<span style="color:#d32f2f">形の数字がまだ</span>'}</button>`).join('') || '<p class="hint">まだありません。</p>'}</div>
-    <div class="btns"><button class="pri" data-a="addroom">＋ 部屋を足す（${floor}階）</button>${rs.length > 1 ? `<button data-a="allsel">${floor}階を全部選んで動かす</button>` : ''}</div>
+    <div class="btns"><button class="pri" data-a="addroom">＋ 部屋を足す（${floor}階）</button>${rs.length > 1 ? `<button data-a="msel.start">部屋を選んで動かす</button><button data-a="allsel">${floor}階を全部選んで動かす</button>` : ''}</div>
     ${floor > 1 ? `<div class="hint">${floor - 1}階の壁は、図に薄く出ます（上の「${floor - 1}階を薄く」で消せます）。部屋を動かすと、${floor - 1}階の壁の真ん中の線にも吸い付きます。</div>` : ''}
     <h3>床面積</h3>${totalsHTML() || '<p class="hint">X・Y を入れると出ます。</p>'}
     <h3>測り忘れ</h3>${chkHTML(checks())}
@@ -3008,7 +3016,7 @@ function roomHTML(r) {
   }
   return `<button data-a="home" style="font-size:15px;min-height:40px">← 現場に戻る</button>
     <h2>部屋　${esc(r.name || '')}</h2>
-    <div class="btns" style="margin:4px 0 6px"><button data-a="r.copy">この部屋をコピーする</button><button class="dan" data-a="r.del">この部屋を消す</button></div><!-- 上の方に（2026-12-04 信明さん） -->
+    <div class="btns" style="margin:4px 0 6px"><button data-a="r.copy">この部屋をコピーする</button><button class="dan" data-a="r.del">この部屋を消す</button><button data-a="msel.start" data-v="${r.id}">ほかの部屋と一緒に動かす</button></div><!-- 上の方に（2026-12-04 信明さん） -->
     <div class="hint" style="margin-bottom:8px">コピーは、大きさ・向き・天井高・扉・窓・開口まで同じ部屋を、横に足します。名前は番号つき（洋室 → 洋室2）。指で動かしてくっつけます。</div>
     ${photoTopHTML(r)}<!-- 写真も、スクロールしなくても押せる上の方に（2026-12-08 信明さん） -->
     ${partSketchBtn(r)}<!-- 手書きのボタンは、スクロールしなくても押せる上の方に（2026-12-07 信明さん） -->
@@ -3254,6 +3262,14 @@ function stairPair() {                    // この階の「下り」の階段�
   return up && lo && lo.pos ? {up, lo} : null;
 }
 function allHTML() {                    // この階の部屋を全部まとめて動かす
+  if (sel.ids) {                           // 選んだ部屋だけ（2026-12-09 信明さん「選択した部屋だけ、2個とか3個とか動かせるように」）
+    const rs = D.rooms.filter(r => r.floor === floor), on = rs.filter(r => sel.ids.includes(r.id));
+    return `<h2>一緒に動かす部屋を選んでいます（${on.length}部屋）</h2>
+    <div class="hint">図の部屋を触るか、下の名前を押すと、選ぶ・外す（選んだ部屋は黄色）。図を指で動かすと、選んだ部屋が一緒に動きます。ほかの部屋${floor > 1 ? `や${floor - 1}階` : ''}の壁の真ん中の線に吸い付きます。</div>
+    <div class="btns" style="margin-top:6px">${rs.map(r => `<button data-a="msel" data-v="${r.id}" class="${sel.ids.includes(r.id) ? 'on' : ''}" style="font-size:15px;min-height:42px;padding:6px 12px">${sel.ids.includes(r.id) ? '✔ ' : ''}${esc(r.name || '（部屋名なし）')}</button>`).join('')}</div>
+    <div class="hint">まちがえたら、上の「元に戻す」で戻せます。</div>
+    <div class="btns"><button data-a="allsel">${floor}階を全部選ぶ</button><button class="pri" data-a="home">おわる</button></div>`;
+  }
   const n = D.rooms.filter(r => r.floor === floor).length;
   return `<h2>${floor}階の部屋を全部選んでいます</h2>
     <div class="hint">図のどこかを指で動かすと、${floor}階の部屋（${n}部屋）が全部一緒に動きます。${floor > 1 ? `${floor - 1}階を薄く表示しているときは、${floor - 1}階の壁の真ん中の線に吸い付きます。` : ''}部屋どうしの位置は変わりません。</div>
@@ -3513,6 +3529,8 @@ function sideClick(e) {
     if (v.op && v.op.cat) { const d = Object.assign(newOp(v.op.cat, v.op.side), v.op); sel = {t: 'op', rid: r.id, draft: d, isNew: true}; toast('中身を確かめて「決める」を押してください'); }
     else { sel.voice = ''; toast(v.room ? '部屋の数字を入れました' : '扉・窓・開口のどれか分かりませんでした'); }
   }
+  else if (a === 'msel.start') { sel = {t: 'all', ids: v ? [v] : []}; toast('一緒に動かす部屋を、図で触ってください（もう一度触ると外す）'); }
+  else if (a === 'msel') { const i = sel.ids.indexOf(v); if (i >= 0) sel.ids.splice(i, 1); else sel.ids.push(v); }
   else if (a === 'allsel') { sel = {t: 'all'}; toast(`${floor}階の部屋を全部選びました。図を指で動かすと、全部一緒に動きます`); }
   else if (a === 'fill.cut') { if (!(sel.lines || []).length) { toast('区切れる線がありません'); return; } sel.cutMode = true; }
   else if (a === 'fill.cutoff') sel.cutMode = false;
