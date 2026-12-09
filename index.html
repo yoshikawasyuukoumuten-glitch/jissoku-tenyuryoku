@@ -85,7 +85,7 @@ button:disabled{opacity:.35}
 #start .box .fld input.txt{width:100%}
 .dl .path{font-size:15px;color:#455a64;margin:6px 0}
 .dl button.f::before{content:"📁 "} .dl button.j::before{content:"📄 "}
-#toast{z-index:20;position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#263238;color:#fff;padding:10px 18px;border-radius:10px;font-size:15px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%;text-align:center}
+#toast{z-index:20;position:fixed;left:50%;bottom:70px;transform:translateX(-50%);background:#263238;color:#fff;padding:10px 18px;border-radius:10px;font-size:15px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%;text-align:center}
 /* 部品のアイコン（2026-12-08）：図の左に分け方のボタン、触ると右にアイコン。図へ引っぱって置く */
 #lcol{flex:none;width:68px;background:#eceff1;border-right:1px solid #b0bec5;display:flex;flex-direction:column;gap:5px;padding:6px 4px;overflow-y:auto}
 #lcol.off{display:none}
@@ -107,6 +107,10 @@ button:disabled{opacity:.35}
 #ll_i .li.arm{border:2px solid var(--sel);background:#fff3e0}
 #ll_i .sub{font-size:12px;color:#455a64;font-weight:bold;margin:8px 2px 4px}
 #plan.lopen #floors{left:280px}
+#help{position:absolute;left:0;right:0;bottom:0;z-index:2;background:rgba(255,253,231,.96);border-top:1.5px solid #ffe082;color:#3e2723;font-size:15px;line-height:1.45;padding:7px 14px;pointer-events:none}
+#help[hidden]{display:none}
+#help b{color:#e65100}
+#plan.lopen #help{left:270px}
 #palg{position:fixed;z-index:30;pointer-events:none;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center}
 #palg[hidden]{display:none}
 #palg svg{width:52px;height:52px;background:rgba(255,255,255,.9);border:2px solid #ef6c00;border-radius:10px}
@@ -161,6 +165,7 @@ button:disabled{opacity:.35}
     <div id="floors"></div>
     <div id="llist" hidden></div>
     <svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div id="help" hidden></div>
     <div id="start"></div>
   </div>
   <div id="rcol">
@@ -192,7 +197,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/09-3';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/09-4';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -1707,6 +1712,7 @@ const palList = c => c === 'fav' ? favIds().map(id => PALL[id]).filter(Boolean) 
 function palRender() {
   $('#lcol').innerHTML = PTABS.map(([c, n, k]) => `<button data-pc="${c}" class="${palCat === c ? 'on' : ''}">${icoSVG(k)}<span>${n}</span></button>`).join('');
   const ll = $('#llist'); ll.hidden = !palCat; $('#plan').classList.toggle('lopen', !!palCat);
+  if (D && svg.innerHTML) helpShow();
   if (!palCat) { palCur = []; return; }
   palCur = palList(palCat); const fv = new Set(favIds()), tab = PTABS.find(x => x[0] === palCat);
   ll.innerHTML = `<div id="ll_h">${icoSVG(tab[2]).replace('<svg ', '<svg width="24" height="24" ')}${tab[1]}<button data-ll="close">しまう ◀</button></div>
@@ -2100,6 +2106,42 @@ function draw() {
   if (sel && sel.t === 'room' && sel.tap) { const p = PL.find(q => q.r.id === sel.id); if (p) { const [x, y] = P([p.ox + sel.tap[0], p.oy + sel.tap[1]]); out.push(`<circle cx="${x}" cy="${y}" r="7" fill="none" stroke="#ef6c00" stroke-width="2.4"/><circle cx="${x}" cy="${y}" r="2" fill="#ef6c00"/>`); } }
   if (sketch) out.push(`<text x="14" y="30" font-size="18" font-weight="bold" fill="#e65100">${sketch.mode === 'part' ? '✏️ 袖壁は壁から線、柱型は壁に付けて四角、独立柱は部屋の中に四角' : '✏️ 部屋の形を、指でぐるっと1周なぞってください'}</text>`);
   svg.innerHTML = out.join('');
+  helpShow();
+}
+// いちばん下の使い方の1行（2026-12-09 信明さん「画面を DocPlot 風に」の 2つ目。今なにをすればいいかを1行で）
+function helpShow() { const el = $('#help'), t = D ? helpLine() : ''; el.hidden = !t; el.innerHTML = t; }
+function helpLine() {
+  const B = x => `<b>${esc(x)}</b>`;
+  if (sketch) return sketch.mode === 'part' ? '袖壁は壁から線を引く、柱型は壁に付けて四角、独立柱は部屋の中に四角を、指で描いてください。' : '部屋の角から、指で形をぐるっと1周なぞってください。';
+  if (palArm) { const w = palArm.t === 'room' || palArm.t === 'stair' ? '空いた所' : palWhere(palArm, [1e9, 1e9]).txt.replace('の上へ', '').replace('へ', '');
+    return `${B(palArm.n)}を選んでいます。図の${B(w)}を触ると、そこに置きます。やめるときは、一覧の${esc(palArm.n)}をもう一度触ります。`; }
+  if (!PL.length) return `${floor}階には、まだ部屋がありません。左の${B('部屋')}から四角の部屋を図へ引っぱるか、右の${B('＋ 部屋を足す')}を押してください。`;
+  if (!sel) return palCat ? '一覧の部品を図へ引っぱって置くか、触って選んでから図を触ってください。' : `部屋・壁・扉や窓を触ると、右に数字の欄が出ます。左のタブから部品を置けます。2本の指で、図を動かす・大きくする。`;
+  const r = sel.rid ? room(sel.rid) : sel.t === 'room' ? room(sel.id) : null;
+  switch (sel.t) {
+    case 'room': { const p = PL.find(q => q.r.id === sel.id);
+      if (p && p.ph) return `${B(r.name || '部屋')}を選んでいます。右の欄に部屋の大きさを入れるか、オレンジの丸を引っぱってください。`;
+      return `${B(r.name || '部屋')}を選んでいます。オレンジの丸を引っぱると大きさ、部屋の中を引っぱると場所が変わります。壁を触ると、扉・窓を足せます。`; }
+    case 'wall': return `${B(wnameS(r, sel.side) + 'の壁')}を選んでいます。両はしの${B('「左」「右」')}は、部屋の中からこの壁を見た左右です。右の欄で扉・窓を足すか、左の一覧から部品をこの壁へ。`;
+    case 'op': { const d = sel.draft, c = CAT[d.cat];
+      if (sel.copy && !d.side) return `同じ${c}を付ける壁を、図で触ってください（ほかの部屋の壁でもよい）。`;
+      if (!d.side) return `${c}を付ける壁を、図で触るか、右の欄で選んでください。`;
+      const miss = [];
+      if (!d.full && !d.w) miss.push('W'); if (!opH(r, d)) miss.push('H');
+      if (d.wa || d.ha) miss.push(`${[d.wa && 'W', d.ha && 'H'].filter(Boolean).join('・')}（サッシの大きさのまま）`);
+      if (!d.full && !d.center && (!d.dist || d.approx)) miss.push('寄り寸法');
+      if (needSill(d) && opSill(r, d) == null) miss.push('床から窓の下まで');
+      const yori = !d.full && !d.center ? `寄り寸法は、オレンジの${B('「左」')}か${B('「右」')}の角から${c}の近い方の端まで。` : '';
+      return miss.length ? `${yori}まだ：${B(miss.join('・'))}。測って入れたら「決める」。` : `${yori}よければ「決める」を押してください。`; }
+    case 'eq': return '壁の物は壁を、照明・換気扇・点検口は部屋の中を触ると、場所が入ります。種類・高さなどを入れて「決める」。';
+    case 'part': return 'オレンジの丸を引っぱると、大きさ・場所が変わります。測った数字を入れて「決める」。';
+    case 'ceil': return '下がり天井・勾配天井：壁か部屋の中を触って場所を入れ、天井の高さを入れて「決める」。';
+    case 'photo': return 'どの壁の写真かを選び、メモがあれば入れて「これでよい」。';
+    case 'fill': return sel.cutMode ? '青い点線（区切れる線）を触ると、そこで区切ります。' : '囲まれた所を選んでいます。右の欄から、ここを部屋にできます。';
+    case 'all': return `${floor}階の部屋を、まとめて動かせます。図を引っぱってください。`;
+    case 'site': return '現場の決まり（壁厚・目盛り・寸法の入れ方など）を、右の欄で直せます。';
+  }
+  return '';
 }
 // 壁の両はしの「左」「右」の目印（部屋の中からこの壁を見た左右）。扉・窓を入れている時と、壁を選んだ時に出す
 // 2026-12-09 信明さん：南や西の壁は、画面で見ると左右が逆に見えて、寄り寸法の「左から・右から」を取り違える
