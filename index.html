@@ -74,6 +74,7 @@ button:disabled{opacity:.35}
 .tapbox{border:2px solid #ef6c00;border-radius:10px;padding:6px 10px 10px;margin:6px 0 10px;background:#fff8e1}
 .warn{color:var(--miss);font-size:15px;line-height:1.5;min-height:1em;margin:8px 0 0}
 .list button{display:block;width:100%;text-align:left;margin:5px 0;font-size:16px;line-height:1.4}
+.row.ang input{width:4.6em;min-width:0}
 .list .w{font-size:14px;color:#455a64;margin:10px 0 2px}
 .chk{list-style:none;padding:0;margin:0}
 .chk li{padding:9px 6px;border-bottom:1px solid #eceff1;font-size:15px;line-height:1.5;color:var(--miss);cursor:pointer}
@@ -216,7 +217,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/09-9';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/09-10';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -2107,13 +2108,14 @@ function tx(p, s, px, c = '#111', rot = 0, ex = '') {
 }
 function draw() {
   const fl = $('#floors');
-  $('#lcol').classList.toggle('off', !D);
+  $('#lcol').classList.toggle('off', !D || floor === 0);
   if (!D) { svg.innerHTML = ''; fl.innerHTML = ''; return; }
   // 図の上の1行（2026-12-08 信明さん「画面を広く使いたい。ドロップダウンとかでツールをまとめて」）：階・部品はドロップダウン、右の欄はしまえる
-  fl.innerHTML = `<select id="fl_sel">${[1, 2, 3].map(f => { const n = D.rooms.filter(r => r.floor === f).length; return `<option value="${f}" ${f === floor ? 'selected' : ''}>${f}階${n ? `（${n}部屋）` : ''}</option>`; }).join('')}</select>`
+  fl.innerHTML = `<select id="fl_sel"><option value="0" ${floor === 0 ? 'selected' : ''}>敷地${D.survey && D.survey.pts.length > 1 ? `（${D.survey.pts.length}点）` : ''}</option>${[1, 2, 3].map(f => { const n = D.rooms.filter(r => r.floor === f).length; return `<option value="${f}" ${f === floor ? 'selected' : ''}>${f}階${n ? `（${n}部屋）` : ''}</option>`; }).join('')}</select>`
     + (floor > 1 ? `<button data-lower="1" class="tb ${showLower() ? 'on' : ''}"><svg viewBox="0 0 24 24"><path d="M12 4l9 4.5-9 4.5-9-4.5z" fill="#fff" stroke="#263238" stroke-width="1.6" stroke-linejoin="round"/><path d="M3 13l9 4.5 9-4.5" fill="none" stroke="#90a4ae" stroke-width="1.6" stroke-dasharray="3 2" stroke-linejoin="round"/></svg><span>${floor - 1}階を薄く</span></button>` : '')
     + `<button data-side="1" class="tb"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="#263238" stroke-width="1.8"/><path d="M15 4v16" stroke="#263238" stroke-width="1.8"/><path d="${fold ? 'M11 9l-3 3 3 3' : 'M8 9l3 3-3 3'}" fill="none" stroke="#e65100" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>${fold ? '欄を出す' : '欄をしまう'}</span></button>`;
   out = []; PL = placed(floor); JN = joinsOf(PL);
+  if (floor === 0) { drawSurvey(); svg.innerHTML = out.join(''); helpShow(); optoolShow(); return; }   // 敷地（測量）
   if (!PL.length) out.push(`<text x="50%" y="50%" text-anchor="middle" font-size="18" fill="#90a4ae">${floor}階には、まだ部屋がありません。右の「部屋を足す」から</text>`);
   const t = T(), segs = [];
   for (const p of PL) for (const {o} of opsOf(p.r)) {
@@ -2182,6 +2184,9 @@ function optoolShow() {
 function helpShow() { const el = $('#help'), t = D ? helpLine() : ''; el.hidden = !t; el.innerHTML = t; }
 function helpLine() {
   const B = x => `<b>${esc(x)}</b>`;
+  if (floor === 0) return sel && sel.t === 'svl' ? `点（赤い丸）を、${B('線でつなぐ順')}に触ってください。最初の点を触ると閉じて、面積が出ます。最後の点をもう一度触ると外します。`
+    : sel && sel.t === 'sv' ? `右の欄で、${B('角度・距離・レベルの読み')}を入れてください。ほかの点を触ると、その点を選びます。`
+    : `点（赤い丸）を触ると、右に数字の欄が出ます。右の${B('＋ 点を足す')}で点を足し、${B('＋ 線を引く')}で境界をつなぎます。2本の指で、図を動かす・大きくする。`;
   if (sketch) return sketch.mode === 'part' ? '袖壁は壁から線を引く、柱型は壁に付けて四角、独立柱は部屋の中に四角を、指で描いてください。' : '部屋の角から、指で形をぐるっと1周なぞってください。';
   if (palArm) { const w = palArm.t === 'room' || palArm.t === 'stair' ? '空いた所' : palWhere(palArm, [1e9, 1e9]).txt.replace('の上へ', '').replace('へ', '');
     return `${B(palArm.n)}を選んでいます。図の${B(w)}を触ると、そこに置きます。やめるときは、一覧の${esc(palArm.n)}をもう一度触ります。`; }
@@ -2552,6 +2557,13 @@ function sym(g, o, sp, c) {               // 扉・窓の記号（s：左の角�
 function fit() {
   const rc = svg.getBoundingClientRect();
   if (!D || !rc.width) return;
+  if (floor === 0) {                     // 敷地：器械と点が全部入るように
+    const ps = [[0, 0], ...Object.values(svCalc().pos)];
+    if (ps.length < 2) { V.s = Math.max(0.005, rc.width / 30000); V.x = -rc.width / 2 / V.s; V.y = -rc.height / 2 / V.s; return; }
+    const x0 = Math.min(...ps.map(q => q[0])), x1 = Math.max(...ps.map(q => q[0])), y0 = Math.min(...ps.map(q => q[1])), y1 = Math.max(...ps.map(q => q[1]));
+    const pad = 90, top = 40, s0 = Math.min((rc.width - 2 * pad) / Math.max(1, x1 - x0), (rc.height - 2 * pad - top) / Math.max(1, y1 - y0));
+    V.s = Math.max(0.005, Math.min(0.2, s0)); V.x = x0 - (rc.width / V.s - (x1 - x0)) / 2; V.y = y0 - ((rc.height - top) / V.s - (y1 - y0)) / 2 - top / V.s; return;
+  }
   const pl = [...placed(floor), ...lowerPL()], t = T();
   if (!pl.length) { V = {x: -500, y: -500, s: 0.1}; return; }
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -2752,6 +2764,7 @@ function approxPos(r, side, s, d) {       // 触った所から、近い方の�
   d.approx = true;
 }
 function onTap(wx, wy) {
+  if (floor === 0) { svTap(wx, wy); return; }   // 敷地
   if (sel && sel.t === 'all' && sel.ids && !palArm) {   // 一緒に動かす部屋を選ぶ：触った部屋を、選ぶ・外す
     const p = [...PL].reverse().find(q => inPoly([wx, wy], offsetPoly(innW(q), -T())));
     if (!p) { toast('部屋を触ると、選ぶ・外す。おわるときは、右の欄の「おわる」'); return; }
@@ -2956,7 +2969,9 @@ function panel() {
   const el = $('#side');
   $('#b_undo').disabled = !hist.length;
   if (!D) { el.innerHTML = '<p class="hint">現場を作るか、開いてください。</p>'; return; }
-  if (!sel) el.innerHTML = siteHTML();
+  if (!sel) el.innerHTML = floor === 0 ? svHTML() : siteHTML();
+  else if (sel.t === 'sv') el.innerHTML = svPtHTML();
+  else if (sel.t === 'svl') el.innerHTML = svLineHTML();
   else if (sel.t === 'site') el.innerHTML = setHTML();
   else if (sel.t === 'fill') el.innerHTML = fillHTML();
   else if (sel.t === 'all') el.innerHTML = allHTML();
@@ -2968,6 +2983,139 @@ function panel() {
   else if (sel.t === 'ceil') el.innerHTML = ceilHTML();
   else if (sel.t === 'photo') el.innerHTML = photoHTML();
   fillThumbs();
+}
+// ---------- 敷地（測量）2026-12-09 信明さん「トランシットで測った敷地を、iPad だけで図面にできるか」「新築は、敷地を測ってから間取り」 ----------
+// データ：D.survey = {pts:[{id, no, d, m, s（角度 度・分・秒）, dir（'L' 左回り／'R' 右回り）, dist（器械から水平に mm）, lv（レベルの読み mm）, kind, name}],
+//   lines:[{id, seq:[点の番号…], closed}], zero（高さ ±0 の点の番号）, hz:[番号, 番号]（この2点を結ぶ線を横にして描く）}
+// 器械が (0,0)。角度 0° の向き（基準の点）が図の右。左回り＝図で反時計まわり。高さ＝±0 の点の読み − その点の読み（読みが小さいほど高い）。
+const SV_KINDS = ['境界', '建物の角', '電柱', '道路', 'その他'];
+const CIRC = n => { const k = +n; return Number.isInteger(k) && k >= 0 && k <= 20 ? '⓪①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'[k] : `(${n})`; };
+function svD() {
+  if (!D.survey) D.survey = {pts: [{id: uid(), no: '0', d: 0, m: 0, s: 0, dir: 'L', dist: null, lv: null, kind: '境界', name: ''}], lines: [], zero: null, hz: null};
+  return D.survey;
+}
+const svAng = q => (q.d || 0) + (q.m || 0) / 60 + (q.s || 0) / 3600;
+const svAngS = q => q.d == null ? '<span style="color:#d32f2f">角度がまだ</span>' : `${q.d}°${String(q.m || 0).padStart(2, '0')}′${String(q.s || 0).padStart(2, '0')}″${svAng(q) ? (q.dir === 'R' ? ' 右回り' : ' 左回り') : '（基準）'}`;
+function svCalc() {
+  const S = svD(), raw = {};
+  for (const q of S.pts) { if (!(q.dist > 0) || q.d == null) continue; const t = svAng(q) * Math.PI / 180 * (q.dir === 'R' ? 1 : -1); raw[q.no] = [q.dist * Math.cos(t), q.dist * Math.sin(t)]; }
+  let rot = 0;
+  if (S.hz && raw[S.hz[0]] && raw[S.hz[1]] && S.hz[0] !== S.hz[1]) { const a = raw[S.hz[0]], b = raw[S.hz[1]]; rot = -Math.atan2(b[1] - a[1], b[0] - a[0]); }
+  const c = Math.cos(rot), sn = Math.sin(rot), pos = {};
+  for (const k in raw) pos[k] = [raw[k][0] * c - raw[k][1] * sn, raw[k][0] * sn + raw[k][1] * c];
+  return {pos, rot};
+}
+function svZero() { const S = svD(); return S.pts.find(q => q.no === S.zero && q.lv > 0) || S.pts.find(q => q.lv > 0) || null; }
+function svH(q) { const z = svZero(); return z && q.lv > 0 ? z.lv - q.lv : null; }
+const svHS = h => h == null ? '' : h === 0 ? '±0' : (h > 0 ? '+' : '−') + fmt(Math.abs(h));
+const svLen = v => '約' + fmt(Math.round(v / 10) * 10);
+function svLineSegs(L, pos) { const n = L.seq.length, out2 = []; for (let i = 0; i < n - 1 + (L.closed && n >= 3 ? 1 : 0); i++) { const a = L.seq[i], b = L.seq[(i + 1) % n]; out2.push({a, b, A: pos[a], B: pos[b]}); } return out2; }
+function svArea(L, pos) { if (!L.closed || L.seq.length < 3 || L.seq.some(n => !pos[n])) return null; const ps = L.seq.map(n => pos[n]); let A = 0; for (let i = 0; i < ps.length; i++) { const p1 = ps[i], p2 = ps[(i + 1) % ps.length]; A += p1[0] * p2[1] - p2[0] * p1[1]; } return Math.abs(A) / 2 / 1e6; }
+const svAreaS = m2 => `約 ${m2.toFixed(2)}㎡（約 ${(m2 / 3.305785).toFixed(2)}坪）`;
+function drawSurvey() {
+  const S = svD(), {pos} = svCalc(), I = [0, 0], selPt = sel && sel.t === 'sv' ? S.pts.find(q => q.id === sel.id) : null;
+  const base = S.pts.find(q => q.d != null && svAng(q) === 0 && pos[q.no]);
+  if (!Object.keys(pos).length) out.push(`<text x="50%" y="50%" text-anchor="middle" font-size="18" fill="#90a4ae">右の欄で、点の角度と距離を入れてください</text>`);
+  for (const q of S.pts) if (pos[q.no] && q !== base) ln(I, pos[q.no], '#b3e5fc', 2);              // 器械から点へ（見通しの線）
+  if (base) ln(I, pos[base.no], '#ef9a9a', 3, 'stroke-dasharray="8 5"');                              // 基準の線（0°）
+  for (const L of S.lines) {
+    const on = sel && sel.t === 'svl' && sel.id === L.id, ps = L.seq.map(n => pos[n]).filter(Boolean);
+    if (ps.length >= 2) pl(L.closed && ps.length >= 3 ? [...ps, ps[0]] : ps, on ? '#ef6c00' : '#111', on ? 3 : 2);
+    for (const g of svLineSegs(L, pos)) {
+      if (!g.A || !g.B) continue;
+      const dx = g.B[0] - g.A[0], dy = g.B[1] - g.A[1], Lg = Math.hypot(dx, dy); if (Lg < 1) continue;
+      let an = Math.atan2(dy, dx) * 180 / Math.PI; if (an > 90) an -= 180; if (an <= -90) an += 180;
+      const nx = -dy / Lg, ny = dx / Lg, off = 13 / V.s, mid = [(g.A[0] + g.B[0]) / 2 + nx * off, (g.A[1] + g.B[1]) / 2 + ny * off];
+      tx(mid, svLen(Lg), 12, on ? '#e65100' : '#37474f', an);
+    }
+    const m2 = svArea(L, pos);
+    if (m2) { const ps2 = L.seq.map(n => pos[n]); tx(polyCentroid(ps2), '面積 ' + svAreaS(m2), 14, '#1b5e20'); }
+  }
+  out.push(`<polygon points="${(() => { const [x, y] = P(I).map(Number); return `${x},${y - 11} ${x - 10},${y + 7} ${x + 10},${y + 7}`; })()}" fill="#1565c0"/>`);   // 器械
+  tx([I[0], I[1] + 22 / V.s], '器械', 12, '#1565c0');
+  for (const q of S.pts) {
+    const at0 = pos[q.no]; if (!at0) continue;
+    const [x, y] = P(at0).map(Number), on = q === selPt;
+    out.push(`<circle cx="${x}" cy="${y}" r="${on ? 9 : 7}" fill="${on ? '#ef6c00' : '#fff'}" stroke="#c62828" stroke-width="2.4"/>`);
+    tx([at0[0] + 14 / V.s, at0[1] - 14 / V.s], CIRC(q.no), 17, '#1565c0');
+    const h = svH(q), sub = [q.kind && q.kind !== '境界' ? q.kind : '', q.name || '', h != null ? svHS(h) : ''].filter(Boolean).join(' ');
+    if (sub) tx([at0[0], at0[1] + 18 / V.s], sub, 11, '#455a64');
+  }
+}
+function svTap(wx, wy) {
+  const S = svD(), {pos} = svCalc();
+  let best = null;
+  for (const q of S.pts) { const c = pos[q.no]; if (!c) continue; const d = Math.hypot(c[0] - wx, c[1] - wy); if (d < 26 / V.s && (!best || d < best.d)) best = {q, d}; }
+  if (sel && sel.t === 'svl') {
+    const L = S.lines.find(l => l.id === sel.id); if (!L) { sel = null; refresh(); return; }
+    if (!best) { toast('点（赤い丸）を順に触ってください。おわるときは右の欄の「おわる」'); return; }
+    const no = best.q.no;
+    if (L.closed) { toast('線は閉じています。続けるときは、右の欄の「1つ戻す」'); return; }
+    if (L.seq.length >= 3 && no === L.seq[0]) { change(() => { L.closed = true; }); refresh(); toast('最初の点に戻ったので、線を閉じました'); return; }
+    if (L.seq[L.seq.length - 1] === no) { change(() => { L.seq.pop(); }); refresh(); toast(`${CIRC(no)} を外しました`); return; }
+    if (L.seq.includes(no)) { toast(`${CIRC(no)} は、もうつないであります`); return; }
+    change(() => { L.seq.push(no); }); refresh(); return;
+  }
+  sel = best ? {t: 'sv', id: best.q.id} : null; refresh();
+}
+function svInfo(q) {
+  const h = svH(q), z = svZero();
+  return q.lv > 0 ? (z ? `高さ ${B0(svHS(h))}（${CIRC(z.no)} を ±0。読みが小さいほど高い）` : '') : 'レベルの読みを入れると、高さが出ます';
+}
+const B0 = x => `<b>${esc(x)}</b>`;
+function svHTML() {
+  const S = svD(), {pos} = svCalc(), zero = svZero(), lvPts = S.pts.filter(q => q.lv > 0);
+  const row = q => `<button data-a="sv.pt" data-v="${q.id}">${CIRC(q.no)}　${svAngS(q)}　${q.dist > 0 ? fmt(q.dist) : '<span style="color:#d32f2f">距離がまだ</span>'}${q.lv > 0 ? `　レベル ${fmt(q.lv)}（${svHS(svH(q))}）` : ''}${q.kind && q.kind !== '境界' ? '　' + esc(q.kind) : ''}${q.name ? '　' + esc(q.name) : ''}</button>`;
+  const lines = S.lines.filter(L => L.seq.length >= 2);
+  const lrow = L => { const m2 = svArea(L, pos), tot = svLineSegs(L, pos).reduce((a, g) => a + (g.A && g.B ? Math.hypot(g.B[0] - g.A[0], g.B[1] - g.A[1]) : 0), 0);
+    return `<button data-a="sv.line" data-v="${L.id}">${L.seq.map(CIRC).join('→')}${L.closed ? '→' + CIRC(L.seq[0]) : ''}　長さ ${svLen(tot)}${m2 ? '　面積 ' + svAreaS(m2) : ''}</button>`; };
+  const opt = (k, cur) => `<select data-k="${k}" style="font-size:17px;min-height:42px;margin:0 6px">${['', ...S.pts.filter(q => pos[q.no]).map(q => q.no)].map(n => `<option value="${n}" ${String(cur ?? '') === n ? 'selected' : ''}>${n === '' ? '－' : CIRC(n)}</option>`).join('')}</select>`;
+  return `<h2>${esc(D.site)}　敷地</h2>
+    <div class="hint">器械（トランシット・光波）を1か所に置き、角度の基準（0°）にした点から、点ごとに角度と距離を入れます。レベル（高さの読み）も入れると、高さが出ます。図は、器械が真ん中、基準の点が右（赤い点線）です。</div>
+    <h3>測った点（${S.pts.length}）</h3><div class="list">${S.pts.map(row).join('')}</div>
+    <div class="btns"><button class="pri" data-a="sv.add">＋ 点を足す</button></div>
+    <h3>線（境界など）</h3>${lines.length ? `<div class="list">${lines.map(lrow).join('')}</div>` : '<p class="hint">まだありません。「＋ 線を引く」を押して、点を順に触ってください。</p>'}
+    <div class="btns"><button data-a="sv.ladd">＋ 線を引く（点を順に触る）</button></div>
+    <div class="hint">長さ・面積は、角度と距離から計算した値なので「約」が付きます。</div>
+    <h3>高さの基準（±0）</h3>${lvPts.length ? seg('sv.zero', lvPts.map(q => [q.no, CIRC(q.no)]), zero ? zero.no : '') : '<p class="hint">点にレベルの読みを入れると、選べます。</p>'}
+    <div class="hint">高さ＝基準の点の読み − その点の読み（読みが小さいほど高い所）。</div>
+    <h3>図の向き</h3>
+    <div class="row">${opt('sv.hz0', S.hz && S.hz[0])}と${opt('sv.hz1', S.hz && S.hz[1])}を結ぶ線を横にする</div>
+    <div class="hint">例：建物の正面の2つの角。空のときは、基準の点が右になります。</div>
+    ${S.hz ? '<div class="btns"><button data-a="sv.hzoff">向きを元に戻す</button></div>' : ''}
+    <h3>保存</h3>
+    <div class="hint">「保存」で Google ドライブの 実測 › ${esc(D.site)} に入れます（部屋と同じファイル）。</div>
+    <div class="btns"><button class="pri" data-a="gsave">Google ドライブに保存</button><button data-a="export">iPad のファイルに書き出す</button></div>`;
+}
+function svPtHTML() {
+  const S = svD(), q = S.pts.find(x => x.id === sel.id);
+  if (!q) { sel = null; return svHTML(); }
+  const isBase = q.d != null && svAng(q) === 0;
+  return `<button data-a="home" style="font-size:15px;min-height:40px">← 敷地の一覧に戻る</button>
+    <h2>点 ${CIRC(q.no)}${isBase ? '（角度の基準）' : ''}</h2>
+    <div class="fld"><label>番号</label><div class="row">${inp('sv.no', q.no)}</div></div>
+    <div class="fld"><label>何の点か</label>${seg('sv.kind', SV_KINDS.map(k => [k, k]), q.kind)}
+      <input class="txt" data-k="sv.name" value="${esc(q.name || '')}" placeholder="メモ（例：電柱 φ300、塀の角）" style="margin-top:8px"></div>
+    <div class="fld"><label>角度（基準の点から）</label><div class="row ang">${inp('sv.d', q.d, '度', q.d == null)}<span class="unit">度</span>${inp('sv.m', q.m, '分')}<span class="unit">分</span>${inp('sv.s', q.s, '秒')}<span class="unit">秒</span></div>
+      <div style="margin-top:8px">${seg('sv.dir', [['L', '左回り'], ['R', '右回り']], q.dir)}</div>
+      <div class="hint">角度の基準（0°）にした点は、0 度 0 分 0 秒。左回り＝上から見て時計と反対まわり。</div></div>
+    <div class="fld"><label>距離（器械から。水平の長さ）</label><div class="row">${inp('sv.dist', q.dist, '', !(q.dist > 0))}<span class="unit">mm</span></div></div>
+    <div class="fld"><label>レベルの読み</label><div class="row">${inp('sv.lv', q.lv)}<span class="unit">mm</span></div><div class="hint" id="sv_info">${svInfo(q)}</div></div>
+    <div class="btns"><button class="pri" data-a="sv.next">＋ 次の点を足す</button><button data-a="home">おわる</button></div>
+    <div class="btns"><button data-a="sv.del" style="color:#c62828">この点を消す</button></div>`;
+}
+function svLineHTML() {
+  const S = svD(), L = S.lines.find(l => l.id === sel.id);
+  if (!L) { sel = null; return svHTML(); }
+  const {pos} = svCalc(), m2 = svArea(L, pos);
+  return `<button data-a="sv.ldone" style="font-size:15px;min-height:40px">← 敷地の一覧に戻る</button>
+    <h2>線をつなぐ</h2>
+    <div class="hint">図の点（赤い丸）を、つなぐ順に触ってください。最初の点を触ると閉じます（面積が出ます）。最後の点をもう一度触ると外します。</div>
+    <div class="big" style="font-size:20px;margin:8px 0">${L.seq.length ? L.seq.map(CIRC).join('→') + (L.closed ? '→' + CIRC(L.seq[0]) : '') : 'まだ点がありません'}</div>
+    ${svLineSegs(L, pos).map(g => `<div class="hint">${CIRC(g.a)}→${CIRC(g.b)}　${g.A && g.B ? svLen(Math.hypot(g.B[0] - g.A[0], g.B[1] - g.A[1])) : '（距離がまだ）'}</div>`).join('')}
+    ${m2 ? `<div class="big" style="margin-top:8px">面積 ${svAreaS(m2)}</div>` : ''}
+    <div class="btns">${L.seq.length >= 3 ? `<button data-a="sv.lclose">${L.closed ? '閉じるのをやめる' : '最初の点につないで閉じる'}</button>` : ''}<button data-a="sv.lback">1つ戻す</button><button class="pri" data-a="sv.ldone">おわる</button></div>
+    <div class="btns"><button data-a="sv.ldel" style="color:#c62828">この線を消す</button></div>`;
 }
 function siteHTML() {
   const s = D.settings, rs = D.rooms.filter(r => r.floor === floor);
@@ -3529,6 +3677,27 @@ function sideClick(e) {
     if (v.op && v.op.cat) { const d = Object.assign(newOp(v.op.cat, v.op.side), v.op); sel = {t: 'op', rid: r.id, draft: d, isNew: true}; toast('中身を確かめて「決める」を押してください'); }
     else { sel.voice = ''; toast(v.room ? '部屋の数字を入れました' : '扉・窓・開口のどれか分かりませんでした'); }
   }
+  else if (a === 'sv.pt') sel = {t: 'sv', id: v};
+  else if (a === 'sv.add' || a === 'sv.next') {
+    const S = svD(), cur = sel && sel.t === 'sv' && S.pts.find(q => q.id === sel.id), last = cur || S.pts[S.pts.length - 1];
+    const nos = S.pts.map(q => +q.no).filter(x => isFinite(x));
+    const np = {id: uid(), no: String(nos.length ? Math.max(...nos) + 1 : 0), d: null, m: null, s: null, dir: last ? last.dir : 'L', dist: null, lv: null, kind: '境界', name: ''};
+    change(() => S.pts.push(np)); sel = {t: 'sv', id: np.id}; toast(`点 ${CIRC(np.no)} を足しました。角度と距離を入れてください`);
+  }
+  else if (a === 'sv.del') {
+    const S = svD(), pt = S.pts.find(q => q.id === sel.id);
+    if (pt) change(() => { S.pts = S.pts.filter(q => q !== pt); for (const L of S.lines) L.seq = L.seq.filter(x => x !== pt.no); S.lines = S.lines.filter(L => L.seq.length >= 2); if (S.zero === pt.no) S.zero = null; });
+    sel = null; toast('点を消しました（上の「元に戻す」で戻せます）');
+  }
+  else if (a === 'sv.dir' || a === 'sv.kind') { const pt = svD().pts.find(q => q.id === sel.id); if (pt) change(() => { pt[a.slice(3)] = v; }); if (a === 'sv.dir') fit(); }
+  else if (a === 'sv.zero') change(() => { svD().zero = v; });
+  else if (a === 'sv.hzoff') { change(() => { svD().hz = null; }); fit(); }
+  else if (a === 'sv.ladd') { const L = {id: uid(), seq: [], closed: false}; change(() => svD().lines.push(L)); sel = {t: 'svl', id: L.id}; toast('線でつなぐ点を、図で順に触ってください'); }
+  else if (a === 'sv.line') sel = {t: 'svl', id: v};
+  else if (a === 'sv.lclose') { const L = svD().lines.find(l => l.id === sel.id); if (L && L.seq.length >= 3) change(() => { L.closed = !L.closed; }); }
+  else if (a === 'sv.lback') { const L = svD().lines.find(l => l.id === sel.id); if (L && L.seq.length) change(() => { if (L.closed) L.closed = false; else L.seq.pop(); }); }
+  else if (a === 'sv.ldel') { const S = svD(); change(() => { S.lines = S.lines.filter(l => l.id !== sel.id); }); sel = null; }
+  else if (a === 'sv.ldone') { const S = svD(), L = S.lines.find(l => l.id === sel.id); if (L && L.seq.length < 2) change(() => { S.lines = S.lines.filter(l => l !== L); }); sel = null; }
   else if (a === 'msel.start') { sel = {t: 'all', ids: v ? [v] : []}; toast('一緒に動かす部屋を、図で触ってください（もう一度触ると外す）'); }
   else if (a === 'msel') { const i = sel.ids.indexOf(v); if (i >= 0) sel.ids.splice(i, 1); else sel.ids.push(v); }
   else if (a === 'allsel') { sel = {t: 'all'}; toast(`${floor}階の部屋を全部選びました。図を指で動かすと、全部一緒に動きます`); }
@@ -3763,6 +3932,27 @@ $('#side').addEventListener('input', e => {
     if (f === 'h' && sel.draft.sfull && $('#d_sfull')) $('#d_sfull').innerHTML = sfullText(room(sel.rid), sel.draft);
     if (f === 'sill' && sel.draft.hfull && $('#d_hfull')) { const r3 = room(sel.rid), hv = opH(r3, sel.draft); $('#d_hfull').textContent = r3.ceiling ? `H は 天井高 ${fmt(r3.ceiling)}${sel.draft.sill ? ` − 床から開口の下 ${fmt(sel.draft.sill)}` : ''} ＝ ${fmt(hv)}（自動。天井高を直すと一緒に変わります）` : ''; }
     $('#d_warn').textContent = opWarn(); draw(); return;
+  }
+  if (k.startsWith('sv.')) {               // 敷地の点の数字（角度は 0 も入る）
+    const S = svD(), f = k.slice(3);
+    if (f === 'hz0' || f === 'hz1') { const h = S.hz ? [...S.hz] : ['', '']; h[f === 'hz0' ? 0 : 1] = e.target.value; S.hz = h[0] || h[1] ? h : null; fit(); draw(); return; }
+    const pt = S.pts.find(q => q.id === sel.id); if (!pt) return;
+    if (f === 'no') {
+      const n = val.trim(), nn = /^\d+$/.test(n) ? String(+n) : null, old = pt.no;
+      if (nn != null && !S.pts.some(q => q !== pt && q.no === nn)) {
+        for (const L of S.lines) L.seq = L.seq.map(x => x === old ? nn : x);
+        if (S.zero === old) S.zero = nn;
+        if (S.hz) S.hz = S.hz.map(x => x === old ? nn : x);
+        pt.no = nn; e.target.classList.remove('miss');
+      } else e.target.classList.add('miss');
+    } else if (f === 'name') pt.name = val.trim();
+    else {
+      const n = val.trim() === '' ? null : /^\s*0+\s*$/.test(val) ? 0 : num(val);
+      pt[f] = n;
+      e.target.classList.toggle('miss', (f === 'dist' && !(n > 0)) || ((f === 'm' || f === 's') && n >= 60) || (f === 'd' && n >= 360));
+    }
+    if ($('#sv_info')) $('#sv_info').innerHTML = svInfo(pt);
+    draw(); return;
   }
   if (k === 's.site') { D.site = val.trim() || D.site; return; }
   if (k === 'ph.memo') { const f = findPhoto(sel.id); if (f) { f.ph.memo = val; dirty = true; save(); } return; }
