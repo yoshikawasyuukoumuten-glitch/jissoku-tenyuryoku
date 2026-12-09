@@ -111,6 +111,16 @@ button:disabled{opacity:.35}
 #help[hidden]{display:none}
 #help b{color:#e65100}
 #plan.lopen #help{left:270px}
+#optool{position:absolute;left:10px;top:62px;z-index:2;display:flex;flex-wrap:wrap;gap:5px;max-width:calc(100% - 20px);background:rgba(255,255,255,.96);border:1.5px solid #ffcc80;border-radius:10px;padding:5px;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+#optool[hidden]{display:none}
+#optool button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:66px;min-height:58px;padding:3px 6px;font-size:13px;line-height:1.15;border:1.5px solid #cfd8dc;border-radius:8px;background:#fff;color:#263238}
+#optool button svg{width:24px;height:24px;pointer-events:none}
+#optool button small{font-size:11px;color:#607d8b;pointer-events:none}
+#optool button span{pointer-events:none}
+#optool button.pri{background:var(--sel);border-color:var(--sel);color:#fff}
+#optool button.pri small{color:#fff}
+#optool button.dan{color:#c62828;border-color:#ef9a9a}
+#plan.lopen #optool{left:280px;max-width:calc(100% - 290px)}
 #palg{position:fixed;z-index:30;pointer-events:none;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center}
 #palg[hidden]{display:none}
 #palg svg{width:52px;height:52px;background:rgba(255,255,255,.9);border:2px solid #ef6c00;border-radius:10px}
@@ -166,6 +176,7 @@ button:disabled{opacity:.35}
     <div id="llist" hidden></div>
     <svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg>
     <div id="help" hidden></div>
+    <div id="optool" hidden></div>
     <div id="start"></div>
   </div>
   <div id="rcol">
@@ -197,7 +208,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/09-4';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/09-5';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -2106,7 +2117,33 @@ function draw() {
   if (sel && sel.t === 'room' && sel.tap) { const p = PL.find(q => q.r.id === sel.id); if (p) { const [x, y] = P([p.ox + sel.tap[0], p.oy + sel.tap[1]]); out.push(`<circle cx="${x}" cy="${y}" r="7" fill="none" stroke="#ef6c00" stroke-width="2.4"/><circle cx="${x}" cy="${y}" r="2" fill="#ef6c00"/>`); } }
   if (sketch) out.push(`<text x="14" y="30" font-size="18" font-weight="bold" fill="#e65100">${sketch.mode === 'part' ? '✏️ 袖壁は壁から線、柱型は壁に付けて四角、独立柱は部屋の中に四角' : '✏️ 部屋の形を、指でぐるっと1周なぞってください'}</text>`);
   svg.innerHTML = out.join('');
-  helpShow();
+  helpShow(); optoolShow();
+}
+// 選んだ扉・窓の道具（2026-12-09 信明さん「画面を DocPlot 風に」の 3つ目）：図の左上に、絵＋字のボタン。押すと右の欄と同じことをする
+const OTI = {
+  flip: '<path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4" fill="none" stroke="#263238" stroke-width="2" stroke-linecap="round"/>',
+  swing: '<path d="M5 20V5M5 5a15 15 0 0 1 15 15" fill="none" stroke="#263238" stroke-width="1.8" stroke-dasharray="3 2"/><path d="M5 20V5" stroke="#263238" stroke-width="2.6"/><path d="M20 20l-3-5M20 20l-5-2" fill="none" stroke="#e65100" stroke-width="1.8" stroke-linecap="round"/>',
+  run: '<rect x="2" y="15" width="20" height="5" fill="#cfd8dc"/><rect x="5" y="10" width="14" height="4" fill="#fff" stroke="#263238" stroke-width="1.6"/><path d="M12 3v5M9 6l3 3 3-3" fill="none" stroke="#e65100" stroke-width="1.8" stroke-linecap="round"/>',
+  center: '<rect x="2" y="15" width="20" height="5" fill="#cfd8dc"/><rect x="7" y="12" width="10" height="5" fill="#fff" stroke="#263238" stroke-width="1.6"/><path d="M12 3v18" stroke="#e65100" stroke-width="1.6" stroke-dasharray="2 2"/>',
+  corner: '<path d="M3 3v18h18" fill="none" stroke="#263238" stroke-width="2.4"/><path d="M7 16h11M15 13l3 3-3 3" fill="none" stroke="#e65100" stroke-width="1.8" stroke-linecap="round"/>',
+  copy: '<rect x="3" y="3" width="12" height="12" rx="2" fill="#fff" stroke="#263238" stroke-width="1.8"/><rect x="9" y="9" width="12" height="12" rx="2" fill="#fff" stroke="#263238" stroke-width="1.8"/>',
+  del: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" fill="none" stroke="#c62828" stroke-width="1.8" stroke-linejoin="round"/>',
+  ok: '<path d="M4 12l5 5 11-11" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>',
+};
+function optoolShow() {
+  const el = $('#optool');
+  if (!D || !sel || sel.t !== 'op' || !sel.draft || sel.copy || sketch) { el.hidden = true; el.innerHTML = ''; return; }
+  const d = sel.draft, B = (a, v, ico, n, sm, cls = '') => `<button data-a="${a}" data-v="${v}" class="${cls}"><svg viewBox="0 0 24 24">${OTI[ico]}</svg><span>${n}</span>${sm ? `<small>${sm}</small>` : ''}</button>`;
+  const LR = {left: '左', right: '右'}, bs = [];
+  if (needHinge(d)) bs.push(B('d.hinge', d.hinge === 'left' ? 'right' : 'left', 'flip', '吊元を反対に', `今：${LR[d.hinge] || 'まだ'}`));
+  if (needSwing(d)) bs.push(B('d.swing', d.swing === 'in' ? 'out' : 'in', 'swing', '内開き／外開き', `今：${d.swing === 'in' ? '内開き' : d.swing === 'out' ? '外開き' : 'まだ'}`));
+  if (needPull(d)) bs.push(B('d.pull', d.pull === 'left' ? 'right' : 'left', 'flip', '開く向きを反対に', `今：${d.pull ? LR[d.pull] + 'へ' : 'まだ'}`));
+  if (needRun(d)) bs.push(B('d.run', d.run === 'out' ? 'in' : 'out', 'run', '走る面を反対に', `今：${d.run === 'out' ? '向こう側' : 'この部屋側'}`));
+  if (!d.full) bs.push(B('d.center', d.center ? 'false' : 'true', 'center', d.center ? '寄り寸法で' : '壁の真ん中に', d.center ? '今：真ん中' : '今：寄り寸法'));
+  if (!d.full && !d.center) bs.push(B('d.flip', '', 'corner', '測る角を反対に', `今：${LR[d.from] || '左'}の角から`));
+  if (!sel.isNew) bs.push(B('d.copy', '', 'copy', 'コピー', ''), B('d.del', '', 'del', '消す', '', 'dan'));
+  bs.push(B('d.ok', '', 'ok', '決める', '', 'pri'));
+  el.innerHTML = bs.join(''); el.hidden = false;
 }
 // いちばん下の使い方の1行（2026-12-09 信明さん「画面を DocPlot 風に」の 2つ目。今なにをすればいいかを1行で）
 function helpShow() { const el = $('#help'), t = D ? helpLine() : ''; el.hidden = !t; el.innerHTML = t; }
@@ -3367,7 +3404,7 @@ function cleanOp(d) {
   return o;
 }
 
-$('#side').addEventListener('click', e => {
+function sideClick(e) {
   const b = e.target.closest('[data-a]'); if (!b) return;
   const a = b.dataset.a, v = b.dataset.v;
   const r = sel && (sel.t === 'room' ? room(sel.id) : sel.rid ? room(sel.rid) : null);
@@ -3519,6 +3556,11 @@ $('#side').addEventListener('click', e => {
   else if (a === 'e.del') { if (!confirm('この' + eqName(sel.draft) + 'を消しますか？（「元に戻す」で戻せます）')) return; change(() => r.eq = (r.eq || []).filter(e => e.id !== sel.draft.id)); sel = {t: 'room', id: r.id}; }
   else if (a === 'w.add') { const d = newOp(v, sel.side); approxPos(r, sel.side, sel.s, d); sel = {t: 'op', rid: r.id, draft: d, isNew: true}; }
   else if (a === 'op') sel = {t: 'op', rid: r.id, draft: clone(r.openings.find(o => o.id === v)), isNew: false};
+  else if (a === 'd.flip') {             // 測る角を反対に（場所はそのまま。W と寄り寸法があれば、反対の角からの数字に直す）
+    const d = sel.draft, nf = d.from === 'right' ? 'left' : 'right', sp = span(r, d), w = d.side && wallL(r, d.side);
+    if (sp && w) { const sh = isShin(r); d.dist = Math.round(nf === 'left' ? sp.s0 - (sh ? w.c0 : 0) : (sh ? w.c1 : w.L) - sp.s1); }
+    d.from = nf; toast(`${nf === 'left' ? '左' : '右'}の${isShin(r) ? '通り芯' : '角'}からの寄り寸法にしました${sp ? `（${fmt(d.dist)}）` : ''}`);
+  }
   else if (a.startsWith('d.') && a !== 'd.ok' && a !== 'd.cancel' && a !== 'd.del' && a !== 'd.copy' && a !== 'd.okcopy') {
     const k = a.slice(2); sel.draft[k] = (k === 'frame' || k === 'full' || k === 'center' || k === 'hfull' || k === 'sfull') ? v === 'true' : v;
   }
@@ -3569,7 +3611,9 @@ $('#side').addEventListener('click', e => {
   else if (a === 'gsave') { saveDrive(); return; }
   else if (a === 'export') { exportFile(); return; }
   refresh();
-});
+}
+$('#side').addEventListener('click', sideClick);
+$('#optool').addEventListener('click', sideClick);
 let snap = null;
 // ---------- 数字の欄のテンキー（2026-12-07 信明さん「寸法の数字を打つ所は、電卓のようなテンキーがすぐ出るように」→ 自前の電卓型・声のボタン付き） ----------
 // 数字の欄（data-num）を触ると、右の列の下に出る。＋・−で足し算・引き算（欄には答えが入る）。「次へ」で次の数字の欄。「🎤 声で」でふつうのキーボード（マイク）に。
