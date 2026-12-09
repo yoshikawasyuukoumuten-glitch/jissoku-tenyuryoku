@@ -208,7 +208,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/09-5';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/09-6';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -2158,8 +2158,8 @@ function helpLine() {
   switch (sel.t) {
     case 'room': { const p = PL.find(q => q.r.id === sel.id);
       if (p && p.ph) return `${B(r.name || '部屋')}を選んでいます。右の欄に部屋の大きさを入れるか、オレンジの丸を引っぱってください。`;
-      return `${B(r.name || '部屋')}を選んでいます。オレンジの丸を引っぱると大きさ、部屋の中を引っぱると場所が変わります。壁を触ると、扉・窓を足せます。`; }
-    case 'wall': return `${B(wnameS(r, sel.side) + 'の壁')}を選んでいます。両はしの${B('「左」「右」')}は、部屋の中からこの壁を見た左右です。右の欄で扉・窓を足すか、左の一覧から部品をこの壁へ。`;
+      return `${B(r.name || '部屋')}を選んでいます。オレンジの丸を引っぱると大きさ、部屋の中を引っぱると場所が変わります。扉・窓などは、左のタブから置きます。`; }
+    case 'wall': return `${B(wnameS(r, sel.side) + 'の壁')}を選んでいます。両はしの${B('「左」「右」')}は、部屋の中からこの壁を見た左右です。扉・窓などは、左の一覧からこの壁へ置きます。`;
     case 'op': { const d = sel.draft, c = CAT[d.cat];
       if (sel.copy && !d.side) return `同じ${c}を付ける壁を、図で触ってください（ほかの部屋の壁でもよい）。`;
       if (!d.side) return `${c}を付ける壁を、図で触るか、右の欄で選んでください。`;
@@ -2969,6 +2969,7 @@ function roomHTML(r) {
   let ops = '';
   for (const side of wallsSorted(r)) {   // 北・東・南・西の順（同じ方角は 1・2 の順）
     const os = r.openings.filter(o => o.side === side);
+    if (!os.length) continue;            // 何も無い壁の行は出さない（2026-12-09 信明さん「スクロールが多いとめんどくさい」）
     ops += `<div class="w">${wnameS(r, side)}の壁　${wlenE(r, side) ? fmt(wlenE(r, side)) + (isShin(r) ? '（芯々）' : '') : '—'}</div>` +
       (os.map(o => `<button data-a="op" data-v="${o.id}">${CAT[o.cat]}　${esc(opText(o, r))}　${o.center ? '壁の真ん中' : o.dist ? `${o.from === 'right' ? '右' : '左'}から${fmt(o.dist)}${o.approx ? '（だいたい）' : ''}` : ''}</button>`).join('') || '');
   }
@@ -2996,9 +2997,7 @@ function roomHTML(r) {
     <div class="fld"><label>床面積（通り芯で）</label><div class="big" id="r_area">${areaHTML(r)}</div></div>
     ${finHTML(r)}
     <h3>扉・窓・開口</h3>
-    <div class="hint">下のボタンか、図の壁を触って足します。</div>
-    <div class="btns" style="margin-top:4px"><button data-a="addop" data-v="door">＋ 扉</button><button data-a="addop" data-v="window">＋ 窓</button><button data-a="addop" data-v="open">＋ 開口</button></div>
-    <div class="list">${ops}</div>
+    ${ops ? `<div class="list">${ops}</div>` : '<div class="hint">まだありません。足すときは、左の「扉」「窓」「開口」から図の壁へ。</div>'}<!-- ＋のボタンは、左の部品の欄と重なるのでなくした（2026-12-09 信明さん） -->
     ${eqListHTML(r)}
     ${photoListHTML(r)}
     ${stairHTML(r)}
@@ -3247,9 +3246,7 @@ function partListHTML(r) {               // 部屋の欄の「柱型・袖壁・
   const ins = qs.filter(q => !isWallPart(q)); if (ins.length) list += `<div class="w">部屋の中・天井</div>` + ins.map(b).join('');
   const others = qs.filter(q => isWallPart(q) && !wallIds(r).includes(q.side)); if (others.length) list += `<div class="w">壁がまだ</div>` + others.map(b).join('');
   return `<h3>柱型・袖壁・独立柱・梁型</h3>
-    <div class="hint">柱型・袖壁は図の壁を、独立柱・梁型は図の部屋の中を触っても足せます。指で描くときは、部屋の欄の上の方（コピー・消すの下）の「✏️ 指で描く」。床面積からは引きません。</div>
-    <div class="btns" style="margin-top:4px">${Object.entries(PK).map(([k, v]) => `<button data-a="addpart" data-v="${k}" style="font-size:15px;min-height:42px;padding:6px 10px">＋ ${v}</button>`).join('')}</div>
-    <div class="list">${list}</div>`;
+    ${list ? `<div class="list">${list}</div>` : '<div class="hint">まだありません。足すときは、左の「柱など」から。指で描くときは、上の「✏️ 指で描く」。</div>'}`;
 }
 function partHTML() {                    // 柱型・袖壁・独立柱・梁型を足す・直す
   const d = sel.draft, r = room(sel.rid), n = sideNames(r), wp = isWallPart(d), basis = isShin(r) ? '通り芯' : (wp ? '角' : '壁の面');
@@ -3302,9 +3299,7 @@ function eqListHTML(r) {                 // 部屋の欄の「設備」
   const others = es.filter(e => !isCeil(e) && !wallIds(r).includes(e.side));
   if (others.length) list += `<div class="w">壁がまだ</div>` + others.map(e => `<button data-a="eq" data-v="${e.id}">${esc(eqText(e))}</button>`).join('');
   return `<h3>設備（今ある物）</h3>
-    <div class="hint">下のボタンか、図の壁を触って足します。照明など天井の物は、足したあと図の部屋の中を触ると、その場所に置けます。</div>
-    <div class="btns" style="margin-top:4px">${Object.entries(EQK).map(([k, v]) => `<button data-a="addeq" data-v="${k}" style="font-size:15px;min-height:42px;padding:6px 10px">＋ ${v.n}</button>`).join('')}</div>
-    <div class="list">${list}</div>`;
+    ${list ? `<div class="list">${list}</div>` : '<div class="hint">まだありません。足すときは、左の「設備」から（壁の物は壁へ、照明などは部屋の中へ）。</div>'}`;
 }
 function eqHTML() {                      // 設備を足す・直す
   const d = sel.draft, r = room(sel.rid), k = EQK[d.kind], ceil = isCeil(d), basis = !eqFace(r, d) ? '通り芯' : (ceil ? '壁の面' : '角');
@@ -3335,14 +3330,10 @@ function wallHTML() {
     <h2>${esc(r.name || '部屋')}　${wnameS(r, sel.side)}の壁</h2>
     <div class="hint">壁の長さ ${wlenE(r, sel.side) ? fmt(wlenE(r, sel.side)) + (isShin(r) ? '（芯々）' : '') : '—'}。触った所は、部屋の中から見て${L && s > L / 2 ? `右の${isShin(r) ? '通り芯' : '角'}から約 ${fmt(r10(L - s + edgeOff(r, sel.side)[1]))}` : `左の${isShin(r) ? '通り芯' : '角'}から約 ${fmt(r10(s + edgeOff(r, sel.side)[0]))}`}。</div>
     ${photoTopHTML(r, sel.side)}
-    <div class="btns"><button class="pri" data-a="w.add" data-v="door">扉を足す</button><button class="pri" data-a="w.add" data-v="window">窓を足す</button><button class="pri" data-a="w.add" data-v="open">開口を足す</button></div>
-    <div class="hint" style="margin-top:8px">設備を足す</div>
-    <div class="btns" style="margin-top:2px">${Object.entries(EQK).filter(([k, v]) => v.p === 'wall').map(([k, v]) => `<button data-a="w.eq" data-v="${k}" style="font-size:15px;min-height:42px;padding:6px 10px">${v.n}</button>`).join('')}</div>
+    <div class="tapbox" style="margin-top:6px">扉・窓・開口・設備・柱型・袖壁は、左の一覧から、この壁へ引っぱるか、触って選んでからこの壁を触ります。</div><!-- ＋のボタンは、左の部品の欄と重なるのでなくした（2026-12-09 信明さん） -->
     <div class="hint" style="margin-top:8px">天井の高さ違いを足す</div>
     <div class="btns" style="margin-top:2px"><button data-a="w.ceil" data-v="band" style="font-size:15px;min-height:42px;padding:6px 10px">下がり天井（この壁ぞい）</button><button data-a="w.ceil" data-v="slope" style="font-size:15px;min-height:42px;padding:6px 10px">勾配天井（この壁が低い）</button></div>
-    <div class="hint" style="margin-top:8px">柱型・袖壁を足す</div>
-    <div class="btns" style="margin-top:2px"><button data-a="w.part" data-v="col" style="font-size:15px;min-height:42px;padding:6px 10px">柱型</button><button data-a="w.part" data-v="sode" style="font-size:15px;min-height:42px;padding:6px 10px">袖壁</button></div>
-    <div class="hint" style="margin-top:12px">寄り寸法は、触った所からだいたいの数字を入れます。測った数字に直してください。</div>`;
+`;
 }
 function opHTML() {
   const d = sel.draft, r = room(sel.rid), c = d.cat;
