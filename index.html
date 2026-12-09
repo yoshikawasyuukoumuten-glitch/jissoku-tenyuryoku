@@ -217,7 +217,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/09-10';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/10-1';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -2184,7 +2184,8 @@ function optoolShow() {
 function helpShow() { const el = $('#help'), t = D ? helpLine() : ''; el.hidden = !t; el.innerHTML = t; }
 function helpLine() {
   const B = x => `<b>${esc(x)}</b>`;
-  if (floor === 0) return sel && sel.t === 'svl' ? `点（赤い丸）を、${B('線でつなぐ順')}に触ってください。最初の点を触ると閉じて、面積が出ます。最後の点をもう一度触ると外します。`
+  if (floor === 0) return sel && sel.t === 'svi' ? `メモの読み取りを見ています。${B('オレンジの点線の丸')}は読みにくかった点です。形がおかしくないか見て、右の${B('取り込む')}を押してください。`
+    : sel && sel.t === 'svl' ? `点（赤い丸）を、${B('線でつなぐ順')}に触ってください。最初の点を触ると閉じて、面積が出ます。最後の点をもう一度触ると外します。`
     : sel && sel.t === 'sv' ? `右の欄で、${B('角度・距離・レベルの読み')}を入れてください。ほかの点を触ると、その点を選びます。`
     : `点（赤い丸）を触ると、右に数字の欄が出ます。右の${B('＋ 点を足す')}で点を足し、${B('＋ 線を引く')}で境界をつなぎます。2本の指で、図を動かす・大きくする。`;
   if (sketch) return sketch.mode === 'part' ? '袖壁は壁から線を引く、柱型は壁に付けて四角、独立柱は部屋の中に四角を、指で描いてください。' : '部屋の角から、指で形をぐるっと1周なぞってください。';
@@ -2558,7 +2559,7 @@ function fit() {
   const rc = svg.getBoundingClientRect();
   if (!D || !rc.width) return;
   if (floor === 0) {                     // 敷地：器械と点が全部入るように
-    const ps = [[0, 0], ...Object.values(svCalc().pos)];
+    const ps = [[0, 0], ...Object.values(svCalc(sel && sel.t === 'svi' ? sel.data : undefined).pos)];
     if (ps.length < 2) { V.s = Math.max(0.005, rc.width / 30000); V.x = -rc.width / 2 / V.s; V.y = -rc.height / 2 / V.s; return; }
     const x0 = Math.min(...ps.map(q => q[0])), x1 = Math.max(...ps.map(q => q[0])), y0 = Math.min(...ps.map(q => q[1])), y1 = Math.max(...ps.map(q => q[1]));
     const pad = 90, top = 40, s0 = Math.min((rc.width - 2 * pad) / Math.max(1, x1 - x0), (rc.height - 2 * pad - top) / Math.max(1, y1 - y0));
@@ -2972,6 +2973,7 @@ function panel() {
   if (!sel) el.innerHTML = floor === 0 ? svHTML() : siteHTML();
   else if (sel.t === 'sv') el.innerHTML = svPtHTML();
   else if (sel.t === 'svl') el.innerHTML = svLineHTML();
+  else if (sel.t === 'svi') el.innerHTML = svImpHTML();
   else if (sel.t === 'site') el.innerHTML = setHTML();
   else if (sel.t === 'fill') el.innerHTML = fillHTML();
   else if (sel.t === 'all') el.innerHTML = allHTML();
@@ -2996,8 +2998,8 @@ function svD() {
 }
 const svAng = q => (q.d || 0) + (q.m || 0) / 60 + (q.s || 0) / 3600;
 const svAngS = q => q.d == null ? '<span style="color:#d32f2f">角度がまだ</span>' : `${q.d}°${String(q.m || 0).padStart(2, '0')}′${String(q.s || 0).padStart(2, '0')}″${svAng(q) ? (q.dir === 'R' ? ' 右回り' : ' 左回り') : '（基準）'}`;
-function svCalc() {
-  const S = svD(), raw = {};
+function svCalc(S = svD()) {
+  const raw = {};
   for (const q of S.pts) { if (!(q.dist > 0) || q.d == null) continue; const t = svAng(q) * Math.PI / 180 * (q.dir === 'R' ? 1 : -1); raw[q.no] = [q.dist * Math.cos(t), q.dist * Math.sin(t)]; }
   let rot = 0;
   if (S.hz && raw[S.hz[0]] && raw[S.hz[1]] && S.hz[0] !== S.hz[1]) { const a = raw[S.hz[0]], b = raw[S.hz[1]]; rot = -Math.atan2(b[1] - a[1], b[0] - a[0]); }
@@ -3005,15 +3007,15 @@ function svCalc() {
   for (const k in raw) pos[k] = [raw[k][0] * c - raw[k][1] * sn, raw[k][0] * sn + raw[k][1] * c];
   return {pos, rot};
 }
-function svZero() { const S = svD(); return S.pts.find(q => q.no === S.zero && q.lv > 0) || S.pts.find(q => q.lv > 0) || null; }
-function svH(q) { const z = svZero(); return z && q.lv > 0 ? z.lv - q.lv : null; }
+function svZero(S = svD()) { return S.pts.find(q => q.no === S.zero && q.lv > 0) || S.pts.find(q => q.lv > 0) || null; }
+function svH(q, S) { const z = svZero(S); return z && q.lv > 0 ? z.lv - q.lv : null; }
 const svHS = h => h == null ? '' : h === 0 ? '±0' : (h > 0 ? '+' : '−') + fmt(Math.abs(h));
 const svLen = v => '約' + fmt(Math.round(v / 10) * 10);
 function svLineSegs(L, pos) { const n = L.seq.length, out2 = []; for (let i = 0; i < n - 1 + (L.closed && n >= 3 ? 1 : 0); i++) { const a = L.seq[i], b = L.seq[(i + 1) % n]; out2.push({a, b, A: pos[a], B: pos[b]}); } return out2; }
 function svArea(L, pos) { if (!L.closed || L.seq.length < 3 || L.seq.some(n => !pos[n])) return null; const ps = L.seq.map(n => pos[n]); let A = 0; for (let i = 0; i < ps.length; i++) { const p1 = ps[i], p2 = ps[(i + 1) % ps.length]; A += p1[0] * p2[1] - p2[0] * p1[1]; } return Math.abs(A) / 2 / 1e6; }
 const svAreaS = m2 => `約 ${m2.toFixed(2)}㎡（約 ${(m2 / 3.305785).toFixed(2)}坪）`;
 function drawSurvey() {
-  const S = svD(), {pos} = svCalc(), I = [0, 0], selPt = sel && sel.t === 'sv' ? S.pts.find(q => q.id === sel.id) : null;
+  const S = sel && sel.t === 'svi' ? sel.data : svD(), {pos} = svCalc(S), I = [0, 0], selPt = sel && sel.t === 'sv' ? S.pts.find(q => q.id === sel.id) : null;
   const base = S.pts.find(q => q.d != null && svAng(q) === 0 && pos[q.no]);
   if (!Object.keys(pos).length) out.push(`<text x="50%" y="50%" text-anchor="middle" font-size="18" fill="#90a4ae">右の欄で、点の角度と距離を入れてください</text>`);
   for (const q of S.pts) if (pos[q.no] && q !== base) ln(I, pos[q.no], '#b3e5fc', 2);              // 器械から点へ（見通しの線）
@@ -3037,12 +3039,14 @@ function drawSurvey() {
     const at0 = pos[q.no]; if (!at0) continue;
     const [x, y] = P(at0).map(Number), on = q === selPt;
     out.push(`<circle cx="${x}" cy="${y}" r="${on ? 9 : 7}" fill="${on ? '#ef6c00' : '#fff'}" stroke="#c62828" stroke-width="2.4"/>`);
+    if (q.chk && q.chk.length) out.push(`<circle cx="${x}" cy="${y}" r="14" fill="none" stroke="#ef6c00" stroke-width="2.2" stroke-dasharray="4 3"/>`);   // 読み取りで要確認
     tx([at0[0] + 14 / V.s, at0[1] - 14 / V.s], CIRC(q.no), 17, '#1565c0');
-    const h = svH(q), sub = [q.kind && q.kind !== '境界' ? q.kind : '', q.name || '', h != null ? svHS(h) : ''].filter(Boolean).join(' ');
+    const h = svH(q, S), sub = [q.name || (q.kind && q.kind !== '境界' ? q.kind : ''), h != null ? svHS(h) : ''].filter(Boolean).join(' ');   // メモがあればメモ、なければ種類（字が長くならないように）
     if (sub) tx([at0[0], at0[1] + 18 / V.s], sub, 11, '#455a64');
   }
 }
 function svTap(wx, wy) {
+  if (sel && sel.t === 'svi') { toast('読み取りを見ています。右の欄の「取り込む」か「やめる」を押してください'); return; }
   const S = svD(), {pos} = svCalc();
   let best = null;
   for (const q of S.pts) { const c = pos[q.no]; if (!c) continue; const d = Math.hypot(c[0] - wx, c[1] - wy); if (d < 26 / V.s && (!best || d < best.d)) best = {q, d}; }
@@ -3065,7 +3069,7 @@ function svInfo(q) {
 const B0 = x => `<b>${esc(x)}</b>`;
 function svHTML() {
   const S = svD(), {pos} = svCalc(), zero = svZero(), lvPts = S.pts.filter(q => q.lv > 0);
-  const row = q => `<button data-a="sv.pt" data-v="${q.id}">${CIRC(q.no)}　${svAngS(q)}　${q.dist > 0 ? fmt(q.dist) : '<span style="color:#d32f2f">距離がまだ</span>'}${q.lv > 0 ? `　レベル ${fmt(q.lv)}（${svHS(svH(q))}）` : ''}${q.kind && q.kind !== '境界' ? '　' + esc(q.kind) : ''}${q.name ? '　' + esc(q.name) : ''}</button>`;
+  const row = q => `<button data-a="sv.pt" data-v="${q.id}">${CIRC(q.no)}　${svAngS(q)}　${q.dist > 0 ? fmt(q.dist) : '<span style="color:#d32f2f">距離がまだ</span>'}${q.lv > 0 ? `　レベル ${fmt(q.lv)}（${svHS(svH(q))}）` : ''}${q.kind && q.kind !== '境界' ? '　' + esc(q.kind) : ''}${q.name ? '　' + esc(q.name) : ''}${q.chk && q.chk.length ? '　<b style="color:#e65100">要確認</b>' : ''}</button>`;
   const lines = S.lines.filter(L => L.seq.length >= 2);
   const lrow = L => { const m2 = svArea(L, pos), tot = svLineSegs(L, pos).reduce((a, g) => a + (g.A && g.B ? Math.hypot(g.B[0] - g.A[0], g.B[1] - g.A[1]) : 0), 0);
     return `<button data-a="sv.line" data-v="${L.id}">${L.seq.map(CIRC).join('→')}${L.closed ? '→' + CIRC(L.seq[0]) : ''}　長さ ${svLen(tot)}${m2 ? '　面積 ' + svAreaS(m2) : ''}</button>`; };
@@ -3074,6 +3078,9 @@ function svHTML() {
     <div class="hint">器械（トランシット・光波）を1か所に置き、角度の基準（0°）にした点から、点ごとに角度と距離を入れます。レベル（高さの読み）も入れると、高さが出ます。図は、器械が真ん中、基準の点が右（赤い点線）です。</div>
     <h3>測った点（${S.pts.length}）</h3><div class="list">${S.pts.map(row).join('')}</div>
     <div class="btns"><button class="pri" data-a="sv.add">＋ 点を足す</button></div>
+    <h3>メモの読み取り</h3>
+    <div class="hint">GoodNotes などに手で書いた測量メモを、パソコンの Claude が読んで「…_測量の読み取り.json」にしたものを取り込みます（パソコンの Claude に「${esc(D.site)}の測量メモを読んで」と頼む。メモの PDF・写真は、ドライブの 実測 › ${esc(D.site)} に入れる）。</div>
+    <div class="btns"><button data-a="sv.yomi">メモの読み取りを取り込む（ドライブから）</button><button data-a="sv.yomif">iPad のファイルから</button></div>
     <h3>線（境界など）</h3>${lines.length ? `<div class="list">${lines.map(lrow).join('')}</div>` : '<p class="hint">まだありません。「＋ 線を引く」を押して、点を順に触ってください。</p>'}
     <div class="btns"><button data-a="sv.ladd">＋ 線を引く（点を順に触る）</button></div>
     <div class="hint">長さ・面積は、角度と距離から計算した値なので「約」が付きます。</div>
@@ -3087,12 +3094,80 @@ function svHTML() {
     <div class="hint">「保存」で Google ドライブの 実測 › ${esc(D.site)} に入れます（部屋と同じファイル）。</div>
     <div class="btns"><button class="pri" data-a="gsave">Google ドライブに保存</button><button data-a="export">iPad のファイルに書き出す</button></div>`;
 }
+// メモの読み取り（2026-12-10 信明さん「iPad で書いたメモをスキャンで読んでもらう形も入れといて」→「読み取り取り込みをやって」）
+// パソコンの Claude がメモ（GoodNotes の PDF・写真）を読んで、実測 › 現場 に YYMMDD_現場名_測量の読み取り.json を置く。
+// 形：{kind:'測量の読み取り', ver:1, site, src（メモのファイル名）, memo, pts:[{no, d, m, s, dir:'L'/'R', dist, lv, kind, name, unsure:[読みにくかった所], note}], lines:[{seq:[番号…], closed}], zero, hz:[番号,番号]}
+// 取り込むと、読みにくかった所は点に chk（と chkNote）で残り、図にオレンジの点線の丸。数字を直すか「確かめた」で消える。
+const SVF = {no: '番号', d: '度', m: '分', s: '秒', dir: '左回り・右回り', dist: '距離', lv: 'レベル', kind: '何の点か', name: 'メモ'};
+function svChkDone(pt, f) { if (!pt.chk) return; pt.chk = pt.chk.filter(x => x !== f); if (!pt.chk.length) { delete pt.chk; delete pt.chkNote; } }
+function svLoadYomi(data, name) {
+  if (!data || data.kind !== '測量の読み取り' || !Array.isArray(data.pts)) { toast('測量の読み取りのファイルではありませんでした'); return; }
+  const nn = v => v == null || v === '' || !isFinite(+v) ? null : +v, str = v => v == null ? '' : String(v);
+  const pts = data.pts.map(q => {
+    const o = {id: uid(), no: str(q.no), d: nn(q.d), m: nn(q.m), s: nn(q.s), dir: q.dir === 'R' ? 'R' : 'L', dist: nn(q.dist), lv: nn(q.lv), kind: SV_KINDS.includes(q.kind) ? q.kind : (q.kind ? 'その他' : '境界'), name: str(q.name)};
+    const u = (q.unsure || []).filter(f => SVF[f]); if (u.length) { o.chk = u; if (q.note) o.chkNote = str(q.note); }
+    return o;
+  });
+  const nos = new Set(pts.map(q => q.no));
+  const lines = (data.lines || []).map(L => ({id: uid(), seq: (L.seq || []).map(str).filter(n => nos.has(n)), closed: !!L.closed})).filter(L => L.seq.length >= 2);
+  const hz = Array.isArray(data.hz) && data.hz.length === 2 ? data.hz.map(str) : null;
+  sel = {t: 'svi', data: {pts, lines, zero: data.zero != null ? str(data.zero) : null, hz}, name: name || '', memo: str(data.memo), src: str(data.src)};
+  if (floor !== 0) floor = 0;
+  fit(); refresh();
+  const nu = pts.filter(q => q.chk).length;
+  toast(`読み取りを開きました（${pts.length}点${nu ? `、要確認 ${nu}点` : ''}）。形を見てから「取り込む」を押してください`);
+}
+async function svYomi() {
+  if (!D) return;
+  try {
+    toast('ドライブを見ています…');
+    let fol = drv && drv.folder;
+    if (!fol) {
+      const root = await rootFolder();
+      const f = (await gList(`name='${qs(D.site)}' and '${root.id}' in parents and mimeType='${FOLDER}'`))[0];
+      if (!f) throw new Error(`ドライブの 実測 に「${D.site}」のフォルダがありません`);
+      fol = f.id;
+    }
+    const fs = (await gList(`'${fol}' in parents`)).filter(f => /_測量の読み取り\.json$/.test(f.name)).sort((a, b) => String(b.modifiedTime).localeCompare(String(a.modifiedTime)));
+    if (!fs.length) throw new Error(`実測 › ${D.site} に「…_測量の読み取り.json」がありません。パソコンの Claude に「${D.site}の測量メモを読んで」と頼んでください`);
+    let data; try { data = JSON.parse(await gText(fs[0].id)); } catch (e) { throw new Error('読み取りのファイルが読めませんでした'); }
+    svLoadYomi(data, fs[0].name);
+  } catch (e) { toast(e.message); }
+}
+function svYomiFile() {
+  const fi = document.createElement('input'); fi.type = 'file'; fi.accept = '.json,application/json,text/plain';
+  fi.onchange = async () => { const f = fi.files[0]; if (!f) return; try { svLoadYomi(JSON.parse(await f.text()), f.name); } catch (e) { toast('読めないファイルでした'); } };
+  fi.click();
+}
+function svImport() {
+  const X = sel.data;
+  change(() => { D.survey = {pts: X.pts, lines: X.lines, zero: X.zero, hz: X.hz, src: sel.src || sel.name}; });
+  const nu = X.pts.filter(q => q.chk).length;
+  sel = null; fit(); toast(`取り込みました（${X.pts.length}点）。${nu ? `要確認の ${nu}点（オレンジの点線の丸）を見てください` : ''}`);
+}
+function svImpHTML() {
+  const X = sel.data, {pos} = svCalc(X), cur = svD(), has = cur.pts.some(q => q.dist > 0);
+  const mk = (q, f, t) => q.chk && q.chk.includes(f) ? `<b style="color:#e65100">${t}？</b>` : t;
+  const p2 = v => String(v || 0).padStart(2, '0');
+  const row = q => `<div style="padding:6px 0;border-bottom:1px solid #eceff1;font-size:15px">${CIRC(q.no)}　${mk(q, 'd', q.d ?? '？')}°${mk(q, 'm', p2(q.m))}′${mk(q, 's', p2(q.s))}″ ${q.d || q.m || q.s ? mk(q, 'dir', q.dir === 'R' ? '右回り' : '左回り') : '（基準）'}　${mk(q, 'dist', q.dist ? fmt(q.dist) : '距離なし')}${q.lv ? '　レベル ' + mk(q, 'lv', fmt(q.lv)) : ''}　${mk(q, 'kind', esc(q.kind))}${q.name ? ' ' + esc(q.name) : ''}${pos[q.no] ? '' : '　<span style="color:#d32f2f">図に出せない</span>'}${q.chkNote ? `<div style="color:#e65100;font-size:13px">${esc(q.chkNote)}</div>` : ''}</div>`;
+  const nu = X.pts.filter(q => q.chk).length;
+  return `<h2>メモの読み取り</h2>
+    <div class="hint">${esc(sel.name)}${sel.src ? `（もと：${esc(sel.src)}）` : ''}</div>
+    ${sel.memo ? `<div class="hint" style="white-space:pre-wrap">${esc(sel.memo)}</div>` : ''}
+    <div class="big" style="margin:8px 0">${X.pts.length}点・線 ${X.lines.length}本${nu ? `　<span style="color:#e65100">要確認 ${nu}点</span>` : ''}</div>
+    <div class="hint">オレンジの「？」は、読みにくかった数字です。図の形を見て、おかしくなければ取り込んでください。取り込んだあと、点を触って直せます。</div>
+    ${X.pts.map(row).join('')}
+    ${X.lines.length ? `<h3>線</h3>${X.lines.map(L => `<div class="hint">${L.seq.map(CIRC).join('→')}${L.closed ? '→' + CIRC(L.seq[0]) : ''}</div>`).join('')}` : ''}
+    ${has ? `<p class="warn">今の敷地の点（${cur.pts.length}点）と線は、読み取りの点と線に置きかわります（上の「元に戻す」で戻せます）。</p>` : ''}
+    <div class="btns"><button class="pri" data-a="sv.imp">取り込む</button><button data-a="sv.impno">やめる</button></div>`;
+}
 function svPtHTML() {
   const S = svD(), q = S.pts.find(x => x.id === sel.id);
   if (!q) { sel = null; return svHTML(); }
   const isBase = q.d != null && svAng(q) === 0;
   return `<button data-a="home" style="font-size:15px;min-height:40px">← 敷地の一覧に戻る</button>
     <h2>点 ${CIRC(q.no)}${isBase ? '（角度の基準）' : ''}</h2>
+    ${q.chk && q.chk.length ? `<p style="color:#e65100;font-weight:bold;margin:6px 0">読み取りで要確認：${q.chk.map(f => SVF[f] || f).join('・')}${q.chkNote ? `<br><span style="font-weight:normal">${esc(q.chkNote)}</span>` : ''}</p><div class="btns"><button data-a="sv.chkok">確かめた（印を消す）</button></div>` : ''}
     <div class="fld"><label>番号</label><div class="row">${inp('sv.no', q.no)}</div></div>
     <div class="fld"><label>何の点か</label>${seg('sv.kind', SV_KINDS.map(k => [k, k]), q.kind)}
       <input class="txt" data-k="sv.name" value="${esc(q.name || '')}" placeholder="メモ（例：電柱 φ300、塀の角）" style="margin-top:8px"></div>
@@ -3689,7 +3764,12 @@ function sideClick(e) {
     if (pt) change(() => { S.pts = S.pts.filter(q => q !== pt); for (const L of S.lines) L.seq = L.seq.filter(x => x !== pt.no); S.lines = S.lines.filter(L => L.seq.length >= 2); if (S.zero === pt.no) S.zero = null; });
     sel = null; toast('点を消しました（上の「元に戻す」で戻せます）');
   }
-  else if (a === 'sv.dir' || a === 'sv.kind') { const pt = svD().pts.find(q => q.id === sel.id); if (pt) change(() => { pt[a.slice(3)] = v; }); if (a === 'sv.dir') fit(); }
+  else if (a === 'sv.dir' || a === 'sv.kind') { const pt = svD().pts.find(q => q.id === sel.id); if (pt) change(() => { pt[a.slice(3)] = v; svChkDone(pt, a.slice(3)); }); if (a === 'sv.dir') fit(); }
+  else if (a === 'sv.chkok') { const pt = svD().pts.find(q => q.id === sel.id); if (pt) change(() => { delete pt.chk; delete pt.chkNote; }); }
+  else if (a === 'sv.yomi') { svYomi(); return; }
+  else if (a === 'sv.yomif') { svYomiFile(); return; }
+  else if (a === 'sv.impno') { sel = null; fit(); toast('取り込みをやめました'); }
+  else if (a === 'sv.imp') { svImport(); }
   else if (a === 'sv.zero') change(() => { svD().zero = v; });
   else if (a === 'sv.hzoff') { change(() => { svD().hz = null; }); fit(); }
   else if (a === 'sv.ladd') { const L = {id: uid(), seq: [], closed: false}; change(() => svD().lines.push(L)); sel = {t: 'svl', id: L.id}; toast('線でつなぐ点を、図で順に触ってください'); }
@@ -3937,6 +4017,7 @@ $('#side').addEventListener('input', e => {
     const S = svD(), f = k.slice(3);
     if (f === 'hz0' || f === 'hz1') { const h = S.hz ? [...S.hz] : ['', '']; h[f === 'hz0' ? 0 : 1] = e.target.value; S.hz = h[0] || h[1] ? h : null; fit(); draw(); return; }
     const pt = S.pts.find(q => q.id === sel.id); if (!pt) return;
+    svChkDone(pt, f);
     if (f === 'no') {
       const n = val.trim(), nn = /^\d+$/.test(n) ? String(+n) : null, old = pt.no;
       if (nn != null && !S.pts.some(q => q !== pt && q.no === nn)) {
