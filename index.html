@@ -177,7 +177,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/08-5';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/09-1';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -2041,6 +2041,7 @@ function draw() {
   for (const p of PL) drawCeils(p);
   for (const p of PL) drawParts(p);
   for (const p of PL) drawRoom(p);
+  sideMarks();
   if (sel && sel.t === 'room') { const p = PL.find(q => q.r.id === sel.id); if (p) for (const hd of handles(p)) {   // 大きさを変えるつまみ
     const [x, y] = P(hd.w).map(Number), n = hd.g.n;
     out.push(`<circle cx="${x}" cy="${y}" r="11" fill="#fff" stroke="#ef6c00" stroke-width="2.4"/><line x1="${x - n[0] * 6}" y1="${y - n[1] * 6}" x2="${x + n[0] * 6}" y2="${y + n[1] * 6}" stroke="#ef6c00" stroke-width="2.4" stroke-linecap="round"/>`); } }
@@ -2051,6 +2052,21 @@ function draw() {
   if (sel && sel.t === 'room' && sel.tap) { const p = PL.find(q => q.r.id === sel.id); if (p) { const [x, y] = P([p.ox + sel.tap[0], p.oy + sel.tap[1]]); out.push(`<circle cx="${x}" cy="${y}" r="7" fill="none" stroke="#ef6c00" stroke-width="2.4"/><circle cx="${x}" cy="${y}" r="2" fill="#ef6c00"/>`); } }
   if (sketch) out.push(`<text x="14" y="30" font-size="18" font-weight="bold" fill="#e65100">${sketch.mode === 'part' ? '✏️ 袖壁は壁から線、柱型は壁に付けて四角、独立柱は部屋の中に四角' : '✏️ 部屋の形を、指でぐるっと1周なぞってください'}</text>`);
   svg.innerHTML = out.join('');
+}
+// 壁の両はしの「左」「右」の目印（部屋の中からこの壁を見た左右）。扉・窓を入れている時と、壁を選んだ時に出す
+// 2026-12-09 信明さん：南や西の壁は、画面で見ると左右が逆に見えて、寄り寸法の「左から・右から」を取り違える
+function sideMarks() {
+  let rid, side;
+  if (sel && sel.t === 'op' && sel.draft && sel.draft.side) { rid = sel.rid; side = sel.draft.side; }
+  else if (sel && sel.t === 'wall') { rid = sel.rid; side = sel.side; }
+  else return;
+  const p = PL.find(q => q.r.id === rid); if (!p) return;
+  const g = geo(p, side); if (!g.L) return;
+  const s = Math.min(28 / V.s, g.L / 4), n = 30 / V.s;
+  for (const [ss, t] of [[s, '左'], [g.L - s, '右']]) {
+    const [x, y] = P(at(g, ss, n));
+    out.push(`<g pointer-events="none"><circle cx="${x}" cy="${y}" r="13" fill="#ef6c00" stroke="#fff" stroke-width="2"/><text x="${x}" y="${y}" font-size="15" font-weight="bold" fill="#fff" text-anchor="middle" dominant-baseline="central">${t}</text></g>`);
+  }
 }
 let JN = {};
 const isSelRoom = r => !!sel && (sel.rid === r.id || (sel.t === 'room' && sel.id === r.id) || (sel.t === 'all' && r.floor === floor));
@@ -3217,7 +3233,7 @@ function opHTML() {
         : `<div class="row" style="margin-top:${c === 'open' ? 8 : 0}px">${inp('d.h', d.h, '', !d.h)}<span class="unit">mm</span></div>`}</div>
     ${d.full ? '' : `<div class="fld"><label>付ける位置</label>${seg('d.center', [['false', '寄り寸法で入れる'], ['true', '壁の真ん中（センター）に付ける']], d.center ? 'true' : 'false')}
       ${d.center ? `<div class="hint">壁の真ん中に付けます。寄り寸法は自動${(() => { const sp = span(r, d); return sp ? `（左右とも ${fmt(sp.s0 + edgeOff(r, d.side)[0])}${isShin(r) ? '、通り芯から' : '、角から'}）` : '（W を入れると出ます）'; })()}。</div>` : ''}</div>
-      ${d.center ? '' : `<div class="fld"><label>寄り寸法（部屋の中からこの壁を見て、${isShin(r) ? '通り芯（壁の真ん中）' : '角'}から${CAT[c]}の近い方の端まで）</label>
+      ${d.center ? '' : `<div class="fld"><label>寄り寸法（部屋の中からこの壁を見て、${isShin(r) ? '通り芯（壁の真ん中）' : '角'}から${CAT[c]}の近い方の端まで。図の壁の両はしに、オレンジの「左」「右」が出ています）</label>
       ${seg('d.from', isShin(r) ? [['left', '左の通り芯から'], ['right', '右の通り芯から']] : [['left', '左の角から'], ['right', '右の角から']], d.from)}
       <div class="row" style="margin-top:8px">${inp('d.dist', d.dist, '', !d.dist || d.approx)}<span class="unit">mm</span><span class="unit" id="d_approx" style="color:#d32f2f">${d.approx ? 'だいたいの数字です' : ''}</span></div></div>`}`}
     ${needSill(d) ? `<div class="fld"><label>窓の高さの位置</label>${seg('d.sfull', [['false', '床から（窓の下まで）'], ['true', '天井いっぱい（窓の上が天井まで）']], d.sfull ? 'true' : 'false')}
