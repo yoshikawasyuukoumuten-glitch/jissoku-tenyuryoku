@@ -217,7 +217,7 @@ button:disabled{opacity:.35}
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 'use strict';
-const VER = '12/10-1';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
+const VER = '12/10-2';     // 直して公開するたびに1つ進める（iPad に古い画面が残っていないか見るため）
 const $ = s => document.querySelector(s);
 const svg = $('#svg');
 $('#ver').textContent = '版 ' + VER;
@@ -2186,7 +2186,7 @@ function helpLine() {
   const B = x => `<b>${esc(x)}</b>`;
   if (floor === 0) return sel && sel.t === 'svi' ? `メモの読み取りを見ています。${B('オレンジの点線の丸')}は読みにくかった点です。形がおかしくないか見て、右の${B('取り込む')}を押してください。`
     : sel && sel.t === 'svl' ? `点（赤い丸）を、${B('線でつなぐ順')}に触ってください。最初の点を触ると閉じて、面積が出ます。最後の点をもう一度触ると外します。`
-    : sel && sel.t === 'sv' ? `右の欄で、${B('角度・距離・レベルの読み')}を入れてください。ほかの点を触ると、その点を選びます。`
+    : sel && sel.t === 'sv' ? ((svD().pts.find(q => q.id === sel.id) || {}).tape ? `右の欄で、${B('2つの点とメジャーの長さ')}を入れてください。オレンジの点線が、測った2点からの線です。ほかの点を触ると、その点を選びます。` : `右の欄で、${B('角度・距離・レベルの読み')}を入れてください。ほかの点を触ると、その点を選びます。`)
     : `点（赤い丸）を触ると、右に数字の欄が出ます。右の${B('＋ 点を足す')}で点を足し、${B('＋ 線を引く')}で境界をつなぎます。2本の指で、図を動かす・大きくする。`;
   if (sketch) return sketch.mode === 'part' ? '袖壁は壁から線を引く、柱型は壁に付けて四角、独立柱は部屋の中に四角を、指で描いてください。' : '部屋の角から、指で形をぐるっと1周なぞってください。';
   if (palArm) { const w = palArm.t === 'room' || palArm.t === 'stair' ? '空いた所' : palWhere(palArm, [1e9, 1e9]).txt.replace('の上へ', '').replace('へ', '');
@@ -2989,6 +2989,8 @@ function panel() {
 // ---------- 敷地（測量）2026-12-09 信明さん「トランシットで測った敷地を、iPad だけで図面にできるか」「新築は、敷地を測ってから間取り」 ----------
 // データ：D.survey = {pts:[{id, no, d, m, s（角度 度・分・秒）, dir（'L' 左回り／'R' 右回り）, dist（器械から水平に mm）, lv（レベルの読み mm）, kind, name}],
 //   lines:[{id, seq:[点の番号…], closed}], zero（高さ ±0 の点の番号）, hz:[番号, 番号]（この2点を結ぶ線を横にして描く）}
+//   メジャーの点（12/10-2）：点に tape:{a, da, b, db, side} があれば、角度・距離ではなく「点 a から da、点 b から db」の所（2つの円の交わり）。
+//   交わりは2か所あるので side：'in' 器械の側／'out' 反対の側。12/8 アースファクトリー ⑥〜⑦ の角（⑥から 2,650・⑦へ 1,100）と同じやり方。
 // 器械が (0,0)。角度 0° の向き（基準の点）が図の右。左回り＝図で反時計まわり。高さ＝±0 の点の読み − その点の読み（読みが小さいほど高い）。
 const SV_KINDS = ['境界', '建物の角', '電柱', '道路', 'その他'];
 const CIRC = n => { const k = +n; return Number.isInteger(k) && k >= 0 && k <= 20 ? '⓪①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'[k] : `(${n})`; };
@@ -3000,12 +3002,49 @@ const svAng = q => (q.d || 0) + (q.m || 0) / 60 + (q.s || 0) / 3600;
 const svAngS = q => q.d == null ? '<span style="color:#d32f2f">角度がまだ</span>' : `${q.d}°${String(q.m || 0).padStart(2, '0')}′${String(q.s || 0).padStart(2, '0')}″${svAng(q) ? (q.dir === 'R' ? ' 右回り' : ' 左回り') : '（基準）'}`;
 function svCalc(S = svD()) {
   const raw = {};
-  for (const q of S.pts) { if (!(q.dist > 0) || q.d == null) continue; const t = svAng(q) * Math.PI / 180 * (q.dir === 'R' ? 1 : -1); raw[q.no] = [q.dist * Math.cos(t), q.dist * Math.sin(t)]; }
+  for (const q of S.pts) { if (q.tape || !(q.dist > 0) || q.d == null) continue; const t = svAng(q) * Math.PI / 180 * (q.dir === 'R' ? 1 : -1); raw[q.no] = [q.dist * Math.cos(t), q.dist * Math.sin(t)]; }
+  for (let k = 0; k < S.pts.length; k++) {           // メジャーの点（メジャーの点から測ったメジャーの点もあるので、出せるまで繰り返す）
+    let more = false;
+    for (const q of S.pts) if (q.tape && !raw[q.no]) { const r = svTapeP(q.tape, raw); if (r.p) { raw[q.no] = r.p; more = true; } }
+    if (!more) break;
+  }
   let rot = 0;
   if (S.hz && raw[S.hz[0]] && raw[S.hz[1]] && S.hz[0] !== S.hz[1]) { const a = raw[S.hz[0]], b = raw[S.hz[1]]; rot = -Math.atan2(b[1] - a[1], b[0] - a[0]); }
   const c = Math.cos(rot), sn = Math.sin(rot), pos = {};
   for (const k in raw) pos[k] = [raw[k][0] * c - raw[k][1] * sn, raw[k][0] * sn + raw[k][1] * c];
   return {pos, rot};
+}
+function svTapeP(t, raw) {     // 点 a から da、点 b から db の所。{p, L（a〜b）, ang（その点の角度）, ng（出せないわけ）}
+  const A = raw[t.a], B = raw[t.b];
+  if (!t.a || !t.b) return {ng: '2つの点を選んでください'};
+  if (t.a === t.b) return {ng: '2つの点が同じです'};
+  if (!A || !B) return {ng: `${CIRC(!A ? t.a : t.b)} の場所がまだ出ていません`};
+  if (!(t.da > 0) || !(t.db > 0)) return {ng: '長さを2つ入れてください'};
+  const dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy); if (L < 1) return {ng: '2つの点が同じ場所です'};
+  if (t.da + t.db < L - 10) return {ng: `${fmt(t.da)}＋${fmt(t.db)}＝${fmt(t.da + t.db)} で、${CIRC(t.a)}〜${CIRC(t.b)} の ${svLen(L)} に届きません`, L};
+  if (Math.abs(t.da - t.db) > L + 10) return {ng: `長さの差（${fmt(Math.abs(t.da - t.db))}）が、${CIRC(t.a)}〜${CIRC(t.b)} の ${svLen(L)} より大きいので、交わりません`, L};
+  const ux = dx / L, uy = dy / L, x = (t.da * t.da - t.db * t.db + L * L) / (2 * L), h = Math.sqrt(Math.max(0, t.da * t.da - x * x));
+  const o = ux * (0 - A[1]) - uy * (0 - A[0]), sg = (o >= 0 ? 1 : -1) * (t.side === 'out' ? -1 : 1);   // 器械（0,0）がどちら側か
+  const p = [A[0] + ux * x - uy * h * sg, A[1] + uy * x + ux * h * sg];
+  const c = (t.da * t.da + t.db * t.db - L * L) / (2 * t.da * t.db), ang = Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI;
+  return {p, L, ang};
+}
+function svTapeInfo(q, S = svD()) {
+  if (!q.tape) return '';
+  const {pos} = svCalc(S), raw = {}; for (const k in pos) raw[k] = pos[k];
+  const r = svTapeP(q.tape, raw);
+  return r.ng ? `<span style="color:#d32f2f">${esc(r.ng)}</span>` : `${CIRC(q.tape.a)}〜${CIRC(q.tape.b)} は ${svLen(r.L)}。この点の角は 約${Math.round(r.ang)}°`;
+}
+const svMeasS = q => q.tape ? `メジャー ${q.tape.a ? CIRC(q.tape.a) : '？'}から ${q.tape.da > 0 ? fmt(q.tape.da) : '？'}・${q.tape.b ? CIRC(q.tape.b) : '？'}から ${q.tape.db > 0 ? fmt(q.tape.db) : '？'}（${q.tape.side === 'out' ? '反対の側' : '器械の側'}）`
+  : `${svAngS(q)}　${q.dist > 0 ? fmt(q.dist) : '<span style="color:#d32f2f">距離がまだ</span>'}`;
+function svLineGap(S, q) {     // a と b がとなり合っている線（q がまだ入っていない）→ {L, i（入れる所）}
+  if (!q.tape || !q.tape.a || !q.tape.b) return null;
+  for (const L of S.lines) {
+    if (L.seq.includes(q.no)) continue;
+    const n = L.seq.length;
+    for (let i = 0; i < n - 1 + (L.closed && n >= 3 ? 1 : 0); i++) { const x = L.seq[i], y = L.seq[(i + 1) % n]; if ((x === q.tape.a && y === q.tape.b) || (x === q.tape.b && y === q.tape.a)) return {L, i: i + 1, x, y}; }
+  }
+  return null;
 }
 function svZero(S = svD()) { return S.pts.find(q => q.no === S.zero && q.lv > 0) || S.pts.find(q => q.lv > 0) || null; }
 function svH(q, S) { const z = svZero(S); return z && q.lv > 0 ? z.lv - q.lv : null; }
@@ -3016,9 +3055,10 @@ function svArea(L, pos) { if (!L.closed || L.seq.length < 3 || L.seq.some(n => !
 const svAreaS = m2 => `約 ${m2.toFixed(2)}㎡（約 ${(m2 / 3.305785).toFixed(2)}坪）`;
 function drawSurvey() {
   const S = sel && sel.t === 'svi' ? sel.data : svD(), {pos} = svCalc(S), I = [0, 0], selPt = sel && sel.t === 'sv' ? S.pts.find(q => q.id === sel.id) : null;
-  const base = S.pts.find(q => q.d != null && svAng(q) === 0 && pos[q.no]);
+  const base = S.pts.find(q => !q.tape && q.d != null && svAng(q) === 0 && pos[q.no]);
   if (!Object.keys(pos).length) out.push(`<text x="50%" y="50%" text-anchor="middle" font-size="18" fill="#90a4ae">右の欄で、点の角度と距離を入れてください</text>`);
-  for (const q of S.pts) if (pos[q.no] && q !== base) ln(I, pos[q.no], '#b3e5fc', 2);              // 器械から点へ（見通しの線）
+  for (const q of S.pts) if (pos[q.no] && q !== base && !q.tape) ln(I, pos[q.no], '#b3e5fc', 2);              // 器械から点へ（見通しの線）
+  for (const q of S.pts) if (q.tape && pos[q.no]) for (const n of [q.tape.a, q.tape.b]) if (pos[n]) ln(pos[n], pos[q.no], '#ffb74d', 2, 'stroke-dasharray="6 4"');   // メジャーの点：測った2点から（オレンジの点線）
   if (base) ln(I, pos[base.no], '#ef9a9a', 3, 'stroke-dasharray="8 5"');                              // 基準の線（0°）
   for (const L of S.lines) {
     const on = sel && sel.t === 'svl' && sel.id === L.id, ps = L.seq.map(n => pos[n]).filter(Boolean);
@@ -3069,7 +3109,7 @@ function svInfo(q) {
 const B0 = x => `<b>${esc(x)}</b>`;
 function svHTML() {
   const S = svD(), {pos} = svCalc(), zero = svZero(), lvPts = S.pts.filter(q => q.lv > 0);
-  const row = q => `<button data-a="sv.pt" data-v="${q.id}">${CIRC(q.no)}　${svAngS(q)}　${q.dist > 0 ? fmt(q.dist) : '<span style="color:#d32f2f">距離がまだ</span>'}${q.lv > 0 ? `　レベル ${fmt(q.lv)}（${svHS(svH(q))}）` : ''}${q.kind && q.kind !== '境界' ? '　' + esc(q.kind) : ''}${q.name ? '　' + esc(q.name) : ''}${q.chk && q.chk.length ? '　<b style="color:#e65100">要確認</b>' : ''}</button>`;
+  const row = q => `<button data-a="sv.pt" data-v="${q.id}">${CIRC(q.no)}　${svMeasS(q)}${q.tape && !pos[q.no] ? '　<span style="color:#d32f2f">図に出せない</span>' : ''}${q.lv > 0 ? `　レベル ${fmt(q.lv)}（${svHS(svH(q))}）` : ''}${q.kind && q.kind !== '境界' ? '　' + esc(q.kind) : ''}${q.name ? '　' + esc(q.name) : ''}${q.chk && q.chk.length ? '　<b style="color:#e65100">要確認</b>' : ''}</button>`;
   const lines = S.lines.filter(L => L.seq.length >= 2);
   const lrow = L => { const m2 = svArea(L, pos), tot = svLineSegs(L, pos).reduce((a, g) => a + (g.A && g.B ? Math.hypot(g.B[0] - g.A[0], g.B[1] - g.A[1]) : 0), 0);
     return `<button data-a="sv.line" data-v="${L.id}">${L.seq.map(CIRC).join('→')}${L.closed ? '→' + CIRC(L.seq[0]) : ''}　長さ ${svLen(tot)}${m2 ? '　面積 ' + svAreaS(m2) : ''}</button>`; };
@@ -3077,7 +3117,8 @@ function svHTML() {
   return `<h2>${esc(D.site)}　敷地</h2>
     <div class="hint">器械（トランシット・光波）を1か所に置き、角度の基準（0°）にした点から、点ごとに角度と距離を入れます。レベル（高さの読み）も入れると、高さが出ます。図は、器械が真ん中、基準の点が右（赤い点線）です。</div>
     <h3>測った点（${S.pts.length}）</h3><div class="list">${S.pts.map(row).join('')}</div>
-    <div class="btns"><button class="pri" data-a="sv.add">＋ 点を足す</button></div>
+    <div class="btns"><button class="pri" data-a="sv.add">＋ 点を足す</button><button data-a="sv.addt">＋ メジャーの点を足す</button></div>
+    <div class="hint">メジャーの点：器械で測れなかった所（境界の途中の角など）を、2つの点からメジャーで測った長さで入れます。</div>
     <h3>メモの読み取り</h3>
     <div class="hint">GoodNotes などに手で書いた測量メモを、パソコンの Claude が読んで「…_測量の読み取り.json」にしたものを取り込みます（パソコンの Claude に「${esc(D.site)}の測量メモを読んで」と頼む。メモの PDF・写真は、ドライブの 実測 › ${esc(D.site)} に入れる）。</div>
     <div class="btns"><button data-a="sv.yomi">メモの読み取りを取り込む（ドライブから）</button><button data-a="sv.yomif">iPad のファイルから</button></div>
@@ -3098,13 +3139,16 @@ function svHTML() {
 // パソコンの Claude がメモ（GoodNotes の PDF・写真）を読んで、実測 › 現場 に YYMMDD_現場名_測量の読み取り.json を置く。
 // 形：{kind:'測量の読み取り', ver:1, site, src（メモのファイル名）, memo, pts:[{no, d, m, s, dir:'L'/'R', dist, lv, kind, name, unsure:[読みにくかった所], note}], lines:[{seq:[番号…], closed}], zero, hz:[番号,番号]}
 // 取り込むと、読みにくかった所は点に chk（と chkNote）で残り、図にオレンジの点線の丸。数字を直すか「確かめた」で消える。
-const SVF = {no: '番号', d: '度', m: '分', s: '秒', dir: '左回り・右回り', dist: '距離', lv: 'レベル', kind: '何の点か', name: 'メモ'};
+const SVF = {no: '番号', d: '度', m: '分', s: '秒', dir: '左回り・右回り', dist: '距離', lv: 'レベル', kind: '何の点か', name: 'メモ', da: 'メジャー（1つ目の点から）', db: 'メジャー（2つ目の点から）', ta: '1つ目の点', tb: '2つ目の点'};
+// メジャーの点は pts に {no, tape:{a, da, b, db, side:'in'/'out'}, lv, kind, name, unsure, note}（角度・距離はなし）。12/10-2
+
 function svChkDone(pt, f) { if (!pt.chk) return; pt.chk = pt.chk.filter(x => x !== f); if (!pt.chk.length) { delete pt.chk; delete pt.chkNote; } }
 function svLoadYomi(data, name) {
   if (!data || data.kind !== '測量の読み取り' || !Array.isArray(data.pts)) { toast('測量の読み取りのファイルではありませんでした'); return; }
   const nn = v => v == null || v === '' || !isFinite(+v) ? null : +v, str = v => v == null ? '' : String(v);
   const pts = data.pts.map(q => {
     const o = {id: uid(), no: str(q.no), d: nn(q.d), m: nn(q.m), s: nn(q.s), dir: q.dir === 'R' ? 'R' : 'L', dist: nn(q.dist), lv: nn(q.lv), kind: SV_KINDS.includes(q.kind) ? q.kind : (q.kind ? 'その他' : '境界'), name: str(q.name)};
+    if (q.tape && typeof q.tape === 'object') o.tape = {a: str(q.tape.a), da: nn(q.tape.da), b: str(q.tape.b), db: nn(q.tape.db), side: q.tape.side === 'out' ? 'out' : 'in'};
     const u = (q.unsure || []).filter(f => SVF[f]); if (u.length) { o.chk = u; if (q.note) o.chkNote = str(q.note); }
     return o;
   });
@@ -3149,7 +3193,8 @@ function svImpHTML() {
   const X = sel.data, {pos} = svCalc(X), cur = svD(), has = cur.pts.some(q => q.dist > 0);
   const mk = (q, f, t) => q.chk && q.chk.includes(f) ? `<b style="color:#e65100">${t}？</b>` : t;
   const p2 = v => String(v || 0).padStart(2, '0');
-  const row = q => `<div style="padding:6px 0;border-bottom:1px solid #eceff1;font-size:15px">${CIRC(q.no)}　${mk(q, 'd', q.d ?? '？')}°${mk(q, 'm', p2(q.m))}′${mk(q, 's', p2(q.s))}″ ${q.d || q.m || q.s ? mk(q, 'dir', q.dir === 'R' ? '右回り' : '左回り') : '（基準）'}　${mk(q, 'dist', q.dist ? fmt(q.dist) : '距離なし')}${q.lv ? '　レベル ' + mk(q, 'lv', fmt(q.lv)) : ''}　${mk(q, 'kind', esc(q.kind))}${q.name ? ' ' + esc(q.name) : ''}${pos[q.no] ? '' : '　<span style="color:#d32f2f">図に出せない</span>'}${q.chkNote ? `<div style="color:#e65100;font-size:13px">${esc(q.chkNote)}</div>` : ''}</div>`;
+  const row = q => q.tape ? `<div style="padding:6px 0;border-bottom:1px solid #eceff1;font-size:15px">${CIRC(q.no)}　メジャー ${mk(q, 'ta', q.tape.a ? CIRC(q.tape.a) : '？')}から ${mk(q, 'da', q.tape.da ? fmt(q.tape.da) : '？')}・${mk(q, 'tb', q.tape.b ? CIRC(q.tape.b) : '？')}から ${mk(q, 'db', q.tape.db ? fmt(q.tape.db) : '？')}（${q.tape.side === 'out' ? '反対の側' : '器械の側'}）${q.lv ? '　レベル ' + mk(q, 'lv', fmt(q.lv)) : ''}　${mk(q, 'kind', esc(q.kind))}${q.name ? ' ' + esc(q.name) : ''}${pos[q.no] ? '' : '　<span style="color:#d32f2f">図に出せない</span>'}${q.chkNote ? `<div style="color:#e65100;font-size:13px">${esc(q.chkNote)}</div>` : ''}</div>`
+    : `<div style="padding:6px 0;border-bottom:1px solid #eceff1;font-size:15px">${CIRC(q.no)}　${mk(q, 'd', q.d ?? '？')}°${mk(q, 'm', p2(q.m))}′${mk(q, 's', p2(q.s))}″ ${q.d || q.m || q.s ? mk(q, 'dir', q.dir === 'R' ? '右回り' : '左回り') : '（基準）'}　${mk(q, 'dist', q.dist ? fmt(q.dist) : '距離なし')}${q.lv ? '　レベル ' + mk(q, 'lv', fmt(q.lv)) : ''}　${mk(q, 'kind', esc(q.kind))}${q.name ? ' ' + esc(q.name) : ''}${pos[q.no] ? '' : '　<span style="color:#d32f2f">図に出せない</span>'}${q.chkNote ? `<div style="color:#e65100;font-size:13px">${esc(q.chkNote)}</div>` : ''}</div>`;
   const nu = X.pts.filter(q => q.chk).length;
   return `<h2>メモの読み取り</h2>
     <div class="hint">${esc(sel.name)}${sel.src ? `（もと：${esc(sel.src)}）` : ''}</div>
@@ -3164,19 +3209,30 @@ function svImpHTML() {
 function svPtHTML() {
   const S = svD(), q = S.pts.find(x => x.id === sel.id);
   if (!q) { sel = null; return svHTML(); }
-  const isBase = q.d != null && svAng(q) === 0;
+  const isBase = !q.tape && q.d != null && svAng(q) === 0, t = q.tape;
+  const others = S.pts.filter(x => x !== q), osel = (k, cur) => `<select data-k="${k}" style="font-size:17px;min-height:42px;margin-right:6px">${['', ...others.map(x => x.no)].map(n => `<option value="${esc(n)}" ${String(cur ?? '') === n ? 'selected' : ''}>${n === '' ? '点を選ぶ' : CIRC(n)}</option>`).join('')}</select>`;
+  const gap = svLineGap(S, q);
+  const how = t ? `<div class="fld"><label>メジャーで測った長さ（2つの点から）</label>
+      <div class="row">${osel('sv.ta', t.a)}から${inp('sv.da', t.da, '', !(t.da > 0))}<span class="unit">mm</span></div>
+      <div class="row" style="margin-top:8px">${osel('sv.tb', t.b)}から${inp('sv.db', t.db, '', !(t.db > 0))}<span class="unit">mm</span></div>
+      <div style="margin-top:8px">${seg('sv.side', [['in', '器械の側'], ['out', '反対の側']], t.side === 'out' ? 'out' : 'in')}</div>
+      <div class="hint" id="sv_tinfo">${svTapeInfo(q, S)}</div>
+      <div class="hint">2つの点からの長さで、場所が決まります。場所は線の両側に2か所できるので、器械の側か反対の側かを選びます（図のオレンジの点線で確かめる）。例：⑥から角まで 2,650、角から⑦まで 1,100。</div></div>
+    ${gap ? `<div class="btns"><button data-a="sv.lins">境界の線の ${CIRC(gap.x)}→${CIRC(gap.y)} の間に入れる</button></div>` : ''}`
+    : `<div class="fld"><label>角度（基準の点から）</label><div class="row ang">${inp('sv.d', q.d, '度', q.d == null)}<span class="unit">度</span>${inp('sv.m', q.m, '分')}<span class="unit">分</span>${inp('sv.s', q.s, '秒')}<span class="unit">秒</span></div>
+      <div style="margin-top:8px">${seg('sv.dir', [['L', '左回り'], ['R', '右回り']], q.dir)}</div>
+      <div class="hint">角度の基準（0°）にした点は、0 度 0 分 0 秒。左回り＝上から見て時計と反対まわり。</div></div>
+    <div class="fld"><label>距離（器械から。水平の長さ）</label><div class="row">${inp('sv.dist', q.dist, '', !(q.dist > 0))}<span class="unit">mm</span></div></div>`;
   return `<button data-a="home" style="font-size:15px;min-height:40px">← 敷地の一覧に戻る</button>
     <h2>点 ${CIRC(q.no)}${isBase ? '（角度の基準）' : ''}</h2>
     ${q.chk && q.chk.length ? `<p style="color:#e65100;font-weight:bold;margin:6px 0">読み取りで要確認：${q.chk.map(f => SVF[f] || f).join('・')}${q.chkNote ? `<br><span style="font-weight:normal">${esc(q.chkNote)}</span>` : ''}</p><div class="btns"><button data-a="sv.chkok">確かめた（印を消す）</button></div>` : ''}
     <div class="fld"><label>番号</label><div class="row">${inp('sv.no', q.no)}</div></div>
     <div class="fld"><label>何の点か</label>${seg('sv.kind', SV_KINDS.map(k => [k, k]), q.kind)}
       <input class="txt" data-k="sv.name" value="${esc(q.name || '')}" placeholder="メモ（例：電柱 φ300、塀の角）" style="margin-top:8px"></div>
-    <div class="fld"><label>角度（基準の点から）</label><div class="row ang">${inp('sv.d', q.d, '度', q.d == null)}<span class="unit">度</span>${inp('sv.m', q.m, '分')}<span class="unit">分</span>${inp('sv.s', q.s, '秒')}<span class="unit">秒</span></div>
-      <div style="margin-top:8px">${seg('sv.dir', [['L', '左回り'], ['R', '右回り']], q.dir)}</div>
-      <div class="hint">角度の基準（0°）にした点は、0 度 0 分 0 秒。左回り＝上から見て時計と反対まわり。</div></div>
-    <div class="fld"><label>距離（器械から。水平の長さ）</label><div class="row">${inp('sv.dist', q.dist, '', !(q.dist > 0))}<span class="unit">mm</span></div></div>
+    <div class="fld"><label>測り方</label>${seg('sv.how', [['k', '器械で測った'], ['t', 'メジャーで測った']], t ? 't' : 'k')}</div>
+    ${how}
     <div class="fld"><label>レベルの読み</label><div class="row">${inp('sv.lv', q.lv)}<span class="unit">mm</span></div><div class="hint" id="sv_info">${svInfo(q)}</div></div>
-    <div class="btns"><button class="pri" data-a="sv.next">＋ 次の点を足す</button><button data-a="home">おわる</button></div>
+    <div class="btns"><button class="pri" data-a="sv.next">＋ 次の点を足す</button><button data-a="sv.addt">＋ この点からメジャーの点</button><button data-a="home">おわる</button></div>
     <div class="btns"><button data-a="sv.del" style="color:#c62828">この点を消す</button></div>`;
 }
 function svLineHTML() {
@@ -3760,9 +3816,24 @@ function sideClick(e) {
     change(() => S.pts.push(np)); sel = {t: 'sv', id: np.id}; toast(`点 ${CIRC(np.no)} を足しました。角度と距離を入れてください`);
   }
   else if (a === 'sv.del') {
-    const S = svD(), pt = S.pts.find(q => q.id === sel.id);
+    const S = svD(), pt = S.pts.find(q => q.id === sel.id), dep = pt ? S.pts.filter(q => q.tape && (q.tape.a === pt.no || q.tape.b === pt.no)) : [];
     if (pt) change(() => { S.pts = S.pts.filter(q => q !== pt); for (const L of S.lines) L.seq = L.seq.filter(x => x !== pt.no); S.lines = S.lines.filter(L => L.seq.length >= 2); if (S.zero === pt.no) S.zero = null; });
-    sel = null; toast('点を消しました（上の「元に戻す」で戻せます）');
+    sel = null; toast('点を消しました（上の「元に戻す」で戻せます）' + (dep.length ? `。${dep.map(q => CIRC(q.no)).join('・')} は、この点からメジャーで測っていたので、図に出せなくなりました` : ''));
+  }
+  else if (a === 'sv.addt') {
+    const S = svD(), cur = sel && sel.t === 'sv' && S.pts.find(q => q.id === sel.id), nos = S.pts.map(q => +q.no).filter(x => isFinite(x));
+    const np = {id: uid(), no: String(nos.length ? Math.max(...nos) + 1 : 0), d: null, m: null, s: null, dir: 'L', dist: null, lv: null, kind: '境界', name: '', tape: {a: cur ? cur.no : '', da: null, b: '', db: null, side: 'in'}};
+    change(() => S.pts.push(np)); sel = {t: 'sv', id: np.id}; toast(`メジャーの点 ${CIRC(np.no)} を足しました。2つの点と、そこからの長さを入れてください`);
+  }
+  else if (a === 'sv.how') {
+    const pt = svD().pts.find(q => q.id === sel.id);
+    if (pt && (v === 't') !== !!pt.tape) change(() => { if (v === 't') pt.tape = pt.tapeOld || {a: '', da: null, b: '', db: null, side: 'in'}; else { pt.tapeOld = pt.tape; delete pt.tape; } });
+    fit();
+  }
+  else if (a === 'sv.side') { const pt = svD().pts.find(q => q.id === sel.id); if (pt && pt.tape) change(() => { pt.tape.side = v; }); }
+  else if (a === 'sv.lins') {
+    const S = svD(), pt = S.pts.find(q => q.id === sel.id), g = pt && svLineGap(S, pt);
+    if (g) { change(() => { g.L.seq.splice(g.i, 0, pt.no); }); toast(`境界の線の ${CIRC(g.x)} と ${CIRC(g.y)} の間に ${CIRC(pt.no)} を入れました`); }
   }
   else if (a === 'sv.dir' || a === 'sv.kind') { const pt = svD().pts.find(q => q.id === sel.id); if (pt) change(() => { pt[a.slice(3)] = v; svChkDone(pt, a.slice(3)); }); if (a === 'sv.dir') fit(); }
   else if (a === 'sv.chkok') { const pt = svD().pts.find(q => q.id === sel.id); if (pt) change(() => { delete pt.chk; delete pt.chkNote; }); }
@@ -4018,10 +4089,17 @@ $('#side').addEventListener('input', e => {
     if (f === 'hz0' || f === 'hz1') { const h = S.hz ? [...S.hz] : ['', '']; h[f === 'hz0' ? 0 : 1] = e.target.value; S.hz = h[0] || h[1] ? h : null; fit(); draw(); return; }
     const pt = S.pts.find(q => q.id === sel.id); if (!pt) return;
     svChkDone(pt, f);
+    if (pt.tape && (f === 'ta' || f === 'tb' || f === 'da' || f === 'db')) {      // メジャーの点
+      if (f === 'ta' || f === 'tb') pt.tape[f === 'ta' ? 'a' : 'b'] = e.target.value;
+      else { const n = val.trim() === '' ? null : num(val); pt.tape[f] = n; e.target.classList.toggle('miss', !(n > 0)); }
+      if ($('#sv_tinfo')) $('#sv_tinfo').innerHTML = svTapeInfo(pt);
+      draw(); return;
+    }
     if (f === 'no') {
       const n = val.trim(), nn = /^\d+$/.test(n) ? String(+n) : null, old = pt.no;
       if (nn != null && !S.pts.some(q => q !== pt && q.no === nn)) {
         for (const L of S.lines) L.seq = L.seq.map(x => x === old ? nn : x);
+        for (const q of S.pts) for (const tt of [q.tape, q.tapeOld]) if (tt) { if (tt.a === old) tt.a = nn; if (tt.b === old) tt.b = nn; }
         if (S.zero === old) S.zero = nn;
         if (S.hz) S.hz = S.hz.map(x => x === old ? nn : x);
         pt.no = nn; e.target.classList.remove('miss');
